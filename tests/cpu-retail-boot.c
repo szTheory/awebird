@@ -265,6 +265,56 @@ static void check_out_dx_ax(awb_machine *m)
     assert(m->cpu.r[AX] == 0x12fe && m->cpu.r[DX] == 0x00c2 && m->cpu.flags == 0x0ad7);
 }
 
+static void check_jnc(awb_machine *m)
+{
+    static const uint8_t forward[] = {0x73, 0x02};
+    program(m, forward, sizeof(forward));
+    m->cpu.flags = 0x0242; /* ZF set, carry clear. */
+    assert(awb_cpu_step(m) == 4 && m->cpu.ip == 4 && m->cpu.flags == 0x0242);
+    program(m, forward, sizeof(forward));
+    m->cpu.flags = 0x0203;
+    assert(awb_cpu_step(m) == 1 && m->cpu.ip == 2 && m->cpu.flags == 0x0203);
+
+    static const uint8_t backward[] = {0x73, 0xfc};
+    program(m, backward, sizeof(backward));
+    assert(awb_cpu_step(m) == 4 && m->cpu.ip == 0xfffe);
+}
+
+static void check_lea(awb_machine *m)
+{
+    static const uint8_t code[] = {
+        0x36, 0x8d, 0x42, 0xfa, /* LEA AX, [BP+SI-6], with SS prefix. */
+        0x8d, 0x8b, 0xf0, 0xff, /* LEA CX, [BP+DI-16], disp16. */
+        0x8d, 0x16, 0x34, 0x12, /* LEA DX, [1234h], direct offset. */
+        0x8d, 0xda,             /* Register-source encoding is invalid. */
+    };
+    program(m, code, sizeof(code));
+    m->cpu.r[BP] = 0xfff8;
+    m->cpu.r[SI] = 0x0010;
+    m->cpu.r[DI] = 0x0028;
+    m->cpu.r[BX] = 0xabcd;
+    m->cpu.flags = 0x0ad7;
+    m->ram[0x302] = 0x99; /* LEA yields the offset, never the bytes at that address. */
+    assert(awb_cpu_step(m) && m->cpu.r[AX] == 2);
+    assert(awb_cpu_step(m) && m->cpu.r[CX] == 0x10);
+    assert(awb_cpu_step(m) && m->cpu.r[DX] == 0x1234 && m->cpu.ip == 12);
+    assert(!awb_cpu_step(m) && m->cpu.r[BX] == 0xabcd && m->cpu.flags == 0x0ad7);
+}
+
+static void check_dec_register(awb_machine *m)
+{
+    static const uint8_t code[] = {0x49, 0x4c, 0x4f}; /* DEC CX, SP, DI. */
+    program(m, code, sizeof(code));
+    m->cpu.r[CX] = 1;
+    m->cpu.r[SP] = 0x8000;
+    m->cpu.r[DI] = 0;
+    m->cpu.flags = 0x0203;
+    assert(awb_cpu_step(m) && m->cpu.r[CX] == 0 && m->cpu.flags == 0x0247);
+    m->cpu.flags = 0x0202;
+    assert(awb_cpu_step(m) && m->cpu.r[SP] == 0x7fff && m->cpu.flags == 0x0a16);
+    assert(awb_cpu_step(m) && m->cpu.r[DI] == 0xffff && m->cpu.flags == 0x0296);
+}
+
 int main(void)
 {
     awb_machine *machine = awb_create(NULL);
@@ -285,6 +335,9 @@ int main(void)
     check_cmp_jbe(machine);
     check_word_shifts(machine);
     check_out_dx_ax(machine);
+    check_jnc(machine);
+    check_lea(machine);
+    check_dec_register(machine);
     awb_destroy(machine);
     return 0;
 }

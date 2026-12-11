@@ -285,6 +285,13 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         r[opcode & 7] = fetch_word(m);
         return 1;
     }
+    if (opcode >= 0x48 && opcode <= 0x4f) { /* DEC r16 */
+        unsigned reg = opcode & 7;
+        uint16_t carry = cpu->flags & FLAG_CF;
+        r[reg] = add_sub(cpu, r[reg], 1, 0x8000, true, 0);
+        cpu->flags = (uint16_t)((cpu->flags & ~FLAG_CF) | carry);
+        return 1;
+    }
     if (opcode >= 0x50 && opcode <= 0x57) {
         push(m, r[opcode & 7]);
         return 3;
@@ -344,6 +351,13 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         }
         return 8;
     case 0x68: word = fetch_word(m); push(m, word); return 3;
+    case 0x73: case 0x76: /* JNC/JAE and JBE rel8 */
+        byte = fetch_byte(m);
+        if (opcode == 0x73 ? !(cpu->flags & FLAG_CF) : cpu->flags & (FLAG_CF | FLAG_ZF)) {
+            jump_relative(cpu, byte);
+            return 4;
+        }
+        return 1;
     case 0x74: case 0x75:
         byte = fetch_byte(m);
         if (((cpu->flags & FLAG_ZF) != 0) == (opcode == 0x74)) {
@@ -351,13 +365,6 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
             return 4;
         }
         return 2;
-    case 0x76: /* JBE rel8 */
-        byte = fetch_byte(m);
-        if (cpu->flags & (FLAG_CF | FLAG_ZF)) {
-            jump_relative(cpu, byte);
-            return 4;
-        }
-        return 1;
     case 0x80:
         op = decode(m, segment_override);
         byte = fetch_byte(m);
@@ -390,6 +397,11 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         op = decode(m, segment_override);
         r[op.field] = read_word_operand(m, op);
         return 1;
+    case 0x8d: /* LEA computes the 16-bit offset without a memory access. */
+        op = decode(m, segment_override);
+        if (op.mode == 3) return 0;
+        r[op.field] = op.offset;
+        return op.reg < 4 ? 2 : 1;
     case 0x8e:
         op = decode(m, segment_override);
         word = read_word_operand(m, op);
