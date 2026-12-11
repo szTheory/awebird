@@ -112,3 +112,10 @@ libretro core against a pinned API header. When Metis is configured, CTest's
 frontend harness also checks SRAM across fresh processes. See the
 [Deck development setup](docs/deck-development.md) for RetroArch, ES-DE
 and the open homebrew smoke checks.
+
+## License
+
+AweBird is licensed under [Apache 2.0](LICENSE). The libfuturo dispatcher
+patch is based on Apache 2.0 code. The optional libretro header uses its
+upstream MIT license, and the Metis firmware in the development download
+uses CC0 1.0. Their notices are included where applicable.
