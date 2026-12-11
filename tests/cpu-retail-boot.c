@@ -197,6 +197,74 @@ static void check_signed_immediate_group(awb_machine *m)
     assert(m->ram[0x302] == 0xff && m->ram[0x303] == 0 && m->cpu.ip == 5);
 }
 
+static void check_cmp_jbe(awb_machine *m)
+{
+    static const uint8_t code[] = {
+        0x3d, 0x01, 0x00, /* CMP AX, 1. */
+        0x76, 0x02,       /* JBE +2, from offset 5 to offset 7. */
+        0x90, 0x90, 0xf4,
+    };
+    for (uint16_t lhs = 0; lhs <= 2; ++lhs) {
+        program(m, code, sizeof(code));
+        m->cpu.r[AX] = lhs;
+        assert(awb_cpu_step(m) && m->cpu.r[AX] == lhs);
+        assert((m->cpu.flags & 0x41) == (lhs == 0 ? 1 : lhs == 1 ? 0x40 : 0));
+        uint16_t flags = m->cpu.flags;
+        assert(awb_cpu_step(m) && m->cpu.ip == (lhs <= 1 ? 7 : 5));
+        assert(m->cpu.flags == flags);
+    }
+    program(m, code, sizeof(code));
+    m->cpu.r[AX] = 0x8000;
+    assert(awb_cpu_step(m) && m->cpu.r[AX] == 0x8000 && m->cpu.flags == 0x0816);
+    assert(awb_cpu_step(m) && m->cpu.ip == 5); /* JBE is unsigned. */
+}
+
+static void check_word_shifts(awb_machine *m)
+{
+    static const struct {
+        uint8_t extension;
+        uint16_t input, output, flags;
+    } cases[] = {
+        {0, 0x8000, 0x0001, 0x0ad7}, /* ROL */
+        {1, 0x0001, 0x8000, 0x0ad7}, /* ROR */
+        {2, 0x8000, 0x0001, 0x0ad7}, /* RCL */
+        {3, 0x0001, 0x8000, 0x0ad7}, /* RCR */
+        {4, 0x8000, 0x0000, 0x0a47}, /* SHL */
+        {5, 0x8001, 0x4000, 0x0a07}, /* SHR */
+        {7, 0x8001, 0xc000, 0x0287}, /* SAR */
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        uint8_t code[] = {0xd1, (uint8_t)(0xc0 | (cases[i].extension << 3))};
+        program(m, code, sizeof(code));
+        m->cpu.r[AX] = cases[i].input;
+        m->cpu.flags = 0x02d7; /* CF is also the carry input for RCL/RCR. */
+        assert(awb_cpu_step(m) && m->cpu.r[AX] == cases[i].output);
+        unsigned mask = cases[i].extension < 4 ? 0xffff : 0xffef;
+        assert((m->cpu.flags & mask) == cases[i].flags && m->cpu.ip == 2);
+    }
+
+    static const uint8_t memory[] = {0xd1, 0x66, 0xfe}; /* SHL word [BP-2], 1. */
+    program(m, memory, sizeof(memory));
+    m->cpu.r[BP] = 4;
+    m->ram[0x202] = 0x99;
+    m->ram[0x302] = 0x01;
+    m->ram[0x303] = 0x01;
+    assert(awb_cpu_step(m) && m->ram[0x302] == 0x02 && m->ram[0x303] == 0x02);
+    assert(m->ram[0x202] == 0x99 && m->cpu.ip == 3);
+}
+
+static void check_out_dx_ax(awb_machine *m)
+{
+    static const uint8_t code[] = {0xef};
+    program(m, code, sizeof(code));
+    m->cpu.r[AX] = 0x12fe;
+    m->cpu.r[DX] = 0x00c2;
+    m->cpu.flags = 0x0ad7;
+    m->ports[0xc2] = m->ports[0xc3] = 0;
+    assert(awb_cpu_step(m) && m->ports[0xc2] == 0xfe && m->ports[0xc3] == 0x12);
+    assert(m->cpu.r[AX] == 0x12fe && m->cpu.r[DX] == 0x00c2 && m->cpu.flags == 0x0ad7);
+}
+
 int main(void)
 {
     awb_machine *machine = awb_create(NULL);
@@ -214,6 +282,9 @@ int main(void)
     check_prefixes(machine);
     check_stack_registers(machine);
     check_signed_immediate_group(machine);
+    check_cmp_jbe(machine);
+    check_word_shifts(machine);
+    check_out_dx_ax(machine);
     awb_destroy(machine);
     return 0;
 }

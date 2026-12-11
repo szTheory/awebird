@@ -178,6 +178,43 @@ static void alu_signed_immediate(awb_machine *m, operand op)
     write_word_operand(m, op, result);
 }
 
+static bool shift_word_once(awb_machine *m, operand op)
+{
+    if (op.field == 6) return false; /* Reserved encoding. */
+    awb_cpu *cpu = &m->cpu;
+    uint16_t value = read_word_operand(m, op);
+    bool sign = (value & 0x8000) != 0;
+    bool carry_in = (cpu->flags & FLAG_CF) != 0;
+    bool carry, overflow;
+    uint16_t result;
+    switch (op.field) {
+    case 0: case 2: case 4: /* ROL, RCL, SHL */
+        carry = sign;
+        result = (uint16_t)(value << 1);
+        if ((op.field == 0 && carry) || (op.field == 2 && carry_in)) result |= 1;
+        overflow = ((result & 0x8000) != 0) != carry;
+        break;
+    case 1: case 3: /* ROR, RCR */
+        carry = (value & 1) != 0;
+        result = value >> 1;
+        if (op.field == 1 ? carry : carry_in) result |= 0x8000;
+        overflow = ((result ^ (result >> 1)) & 0x4000) != 0;
+        break;
+    default: /* SHR, SAR */
+        carry = (value & 1) != 0;
+        result = value >> 1;
+        if (op.field == 7 && sign) result |= 0x8000;
+        overflow = op.field == 5 && sign;
+        break;
+    }
+    if (op.field < 4) cpu->flags &= (uint16_t)~(FLAG_CF | FLAG_OF);
+    else set_logic_flags(cpu, result, 0x8000);
+    if (carry) cpu->flags |= FLAG_CF;
+    if (overflow) cpu->flags |= FLAG_OF;
+    write_word_operand(m, op, result);
+    return true;
+}
+
 static unsigned interrupt(awb_machine *m, unsigned pending)
 {
     unsigned index = 7;
@@ -292,6 +329,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         byte = fetch_byte(m);
         add_sub_byte(cpu, reg_byte(cpu, 0), byte, true);
         return 2;
+    case 0x3d: /* CMP AX, imm16 */
+        word = fetch_word(m);
+        add_sub(cpu, r[AX], word, 0x8000, true, 0);
+        return 1;
     case 0x60: /* PUSHA saves the original SP in the stack image. */
         word = r[SP];
         for (unsigned i = AX; i <= DI; ++i) push(m, i == SP ? word : r[i]);
@@ -310,6 +351,13 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
             return 4;
         }
         return 2;
+    case 0x76: /* JBE rel8 */
+        byte = fetch_byte(m);
+        if (cpu->flags & (FLAG_CF | FLAG_ZF)) {
+            jump_relative(cpu, byte);
+            return 4;
+        }
+        return 1;
     case 0x80:
         op = decode(m, segment_override);
         byte = fetch_byte(m);
@@ -378,6 +426,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         cpu->cs = pop(m);
         cpu->flags = pop(m);
         return 10;
+    case 0xd1: /* Shift or rotate a word by one. */
+        op = decode(m, segment_override);
+        if (!shift_word_once(m, op)) return 0;
+        return op.mode == 3 ? 1 : 3;
     case 0xe2:
         byte = fetch_byte(m);
         if (--r[CX]) {
@@ -409,6 +461,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         return opcode == 0x9a ? 10 : 7;
     case 0xeb: byte = fetch_byte(m); jump_relative(cpu, byte); return 4;
     case 0xee: awb_out(m, (uint8_t)r[DX], reg_byte(cpu, 0)); return 6;
+    case 0xef: out_word(m, (uint8_t)r[DX], r[AX]); return 6;
     case 0xf4: cpu->halted = true; return 1;
     case 0xf6:
         op = decode(m, segment_override);
