@@ -250,6 +250,11 @@ unsigned awb_cpu_step(awb_machine *m)
         write_word_operand(m, op, word);
         set_logic_flags(cpu, word, 0x8000);
         return op.mode == 3 ? 2 : 6;
+    case 0x33: /* XOR r16, r/m16 */
+        op = decode(m);
+        r[op.field] ^= read_word_operand(m, op);
+        set_logic_flags(cpu, r[op.field], 0x8000);
+        return op.mode == 3 ? 1 : 2;
     case 0x3c: /* CMP AL, imm8 */
         byte = fetch_byte(m);
         add_sub_byte(cpu, reg_byte(cpu, 0), byte, true);
@@ -285,6 +290,10 @@ unsigned awb_cpu_step(awb_machine *m)
         op = decode(m);
         set_reg_byte(cpu, op.field, read_byte_operand(m, op));
         return op.mode == 3 ? 2 : 5;
+    case 0x8b: /* MOV r16, r/m16 */
+        op = decode(m);
+        r[op.field] = read_word_operand(m, op);
+        return 1;
     case 0x8e:
         op = decode(m);
         word = read_word_operand(m, op);
@@ -303,6 +312,9 @@ unsigned awb_cpu_step(awb_machine *m)
     case 0xa2: address = fetch_word(m); awb_write(m, physical(cpu->ds, address), reg_byte(cpu, 0)); return 3;
     case 0xa3: address = fetch_word(m); write_word(m, cpu->ds, address, r[AX]); return 3;
     case 0xa4: case 0xab: case 0xac: return string_step(m, opcode);
+    case 0xc3: /* RET near */
+        cpu->ip = pop(m);
+        return 6;
     case 0xcf:
         cpu->ip = pop(m);
         cpu->cs = pop(m);
@@ -322,6 +334,11 @@ unsigned awb_cpu_step(awb_machine *m)
         return 6;
     case 0xe6: byte = fetch_byte(m); awb_out(m, byte, reg_byte(cpu, 0)); return 6;
     case 0xe7: byte = fetch_byte(m); out_word(m, byte, r[AX]); return 6;
+    case 0xe8: /* CALL rel16 */
+        word = fetch_word(m);
+        push(m, cpu->ip);
+        cpu->ip = (uint16_t)(cpu->ip + word);
+        return 5;
     case 0xea:
         address = fetch_word(m);
         cpu->cs = fetch_word(m);

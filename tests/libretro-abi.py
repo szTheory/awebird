@@ -218,6 +218,19 @@ def verify(library, landscape, portrait, sram, firmware):
         external = root / "unmarked-256k.ws"
         rom = bytearray(bytes(131072) + landscape.read_bytes())
         rom[0x30001:0x30008] = bytes(7)
+        # Enter an authored stub at F000:0600 before the standard diagnostic.
+        # This exercises the same opcode forms through Metis and the core ABI.
+        boot_stub = bytes.fromhex(
+            "33 c0"          # xor ax, ax
+            " 8e d8"         # mov ds, ax
+            " bc 00 3f"      # mov sp, 0x3f00
+            " e8 05 00"      # call the subroutine after the far jump
+            " ea 00 01 00 f0"  # jmp F000:0100, the original diagnostic
+            " 8b 06 00 04"   # mov ax, [0x0400]
+            " c3"            # ret
+        )
+        rom[0x30600:0x30600 + len(boot_stub)] = boot_stub
+        struct.pack_into("<H", rom, len(rom) - 15, 0x0600)
         rom[-6] = 1
         struct.pack_into("<H", rom, len(rom) - 2, sum(rom[:-2]) & 0xFFFF)
         external.write_bytes(rom)

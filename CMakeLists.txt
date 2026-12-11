@@ -37,6 +37,12 @@ if(BUILD_TESTING)
     DEPENDS tools/generate-diagnostic.py VERBATIM)
   add_custom_target(diagnostic_cartridges ALL DEPENDS "${landscape}" "${portrait}" "${sram_cart}" "${sram_other}")
 
+  add_executable(awebird-cpu-retail-boot tests/cpu-retail-boot.c)
+  target_include_directories(awebird-cpu-retail-boot PRIVATE src)
+  target_link_libraries(awebird-cpu-retail-boot PRIVATE awebird)
+  awb_warnings(awebird-cpu-retail-boot)
+  add_test(NAME cpu_retail_boot COMMAND awebird-cpu-retail-boot)
+
   add_executable(awebird-diagnostic tests/diagnostic.c)
   target_link_libraries(awebird-diagnostic PRIVATE awebird)
   add_dependencies(awebird-diagnostic diagnostic_cartridges)
