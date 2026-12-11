@@ -65,18 +65,23 @@ typedef struct {
     uint16_t segment, offset;
 } operand;
 
-static operand decode(awb_machine *m)
+static uint16_t select_segment(int32_t override, uint16_t fallback)
+{
+    return override >= 0 ? (uint16_t)override : fallback;
+}
+
+static operand decode(awb_machine *m, int32_t segment_override)
 {
     uint8_t modrm = fetch_byte(m);
     operand op = {.reg = modrm & 7u, .field = (modrm >> 3) & 7u, .mode = modrm >> 6};
     if (op.mode == 3) return op;
     const uint16_t *r = m->cpu.r;
-    op.segment = m->cpu.ds;
+    op.segment = select_segment(segment_override, m->cpu.ds);
     switch (op.reg) {
     case 0: op.offset = (uint16_t)(r[BX] + r[SI]); break;
     case 1: op.offset = (uint16_t)(r[BX] + r[DI]); break;
-    case 2: op.offset = (uint16_t)(r[BP] + r[SI]); op.segment = m->cpu.ss; break;
-    case 3: op.offset = (uint16_t)(r[BP] + r[DI]); op.segment = m->cpu.ss; break;
+    case 2: op.offset = (uint16_t)(r[BP] + r[SI]); op.segment = select_segment(segment_override, m->cpu.ss); break;
+    case 3: op.offset = (uint16_t)(r[BP] + r[DI]); op.segment = select_segment(segment_override, m->cpu.ss); break;
     case 4: op.offset = r[SI]; break;
     case 5: op.offset = r[DI]; break;
     case 6:
@@ -85,7 +90,7 @@ static operand decode(awb_machine *m)
             return op;
         }
         op.offset = r[BP];
-        op.segment = m->cpu.ss;
+        op.segment = select_segment(segment_override, m->cpu.ss);
         break;
     case 7: op.offset = r[BX]; break;
     }
@@ -160,14 +165,14 @@ static void jump_relative(awb_cpu *cpu, unsigned displacement)
     cpu->ip = (uint16_t)(cpu->ip + displacement - (displacement & 0x80 ? 256 : 0));
 }
 
-static unsigned string_step(awb_machine *m, uint8_t opcode)
+static unsigned string_step(awb_machine *m, uint8_t opcode, uint16_t source_segment)
 {
     awb_cpu *cpu = &m->cpu;
     uint16_t *r = cpu->r;
     int step = cpu->flags & FLAG_DF ? -1 : 1;
     switch (opcode) {
     case 0xa4: /* MOVSB */
-        awb_write(m, physical(cpu->es, r[DI]), awb_read(m, physical(cpu->ds, r[SI])));
+        awb_write(m, physical(cpu->es, r[DI]), awb_read(m, physical(source_segment, r[SI])));
         r[SI] = (uint16_t)(r[SI] + step);
         r[DI] = (uint16_t)(r[DI] + step);
         return 5;
@@ -176,7 +181,7 @@ static unsigned string_step(awb_machine *m, uint8_t opcode)
         r[DI] = (uint16_t)(r[DI] + 2 * step);
         return 3;
     case 0xac: /* LODSB */
-        set_reg_byte(cpu, 0, awb_read(m, physical(cpu->ds, r[SI])));
+        set_reg_byte(cpu, 0, awb_read(m, physical(source_segment, r[SI])));
         r[SI] = (uint16_t)(r[SI] + step);
         return 5;
     default: return 0;
@@ -189,25 +194,19 @@ static void out_word(awb_machine *m, uint8_t port, uint16_t value)
     awb_out(m, (uint8_t)(port + 1), (uint8_t)(value >> 8));
 }
 
-unsigned awb_cpu_step(awb_machine *m)
+static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
+                                    int32_t segment_override, bool repeat)
 {
     awb_cpu *cpu = &m->cpu;
     uint16_t *r = cpu->r;
-    unsigned pending = m->ports[0xb2] & m->ports[0xb4];
-    if (pending && (cpu->flags & FLAG_IF) && !cpu->interrupt_inhibit)
-        return interrupt(m, pending);
-    cpu->interrupt_inhibit = false;
-    if (cpu->halted) return 1;
-
-    uint16_t ip = cpu->ip;
-    m->execution.instruction_address = physical(cpu->cs, ip) & 0xfffff;
-    if (m->execution.instruction_address == RESET_ADDRESS &&
-        (!m->boot.firmware_supplied || m->boot.firmware_locked) && !m->boot.cartridge_entered) {
-        m->boot.cartridge_entered = true;
-        m->boot.entry_clock = m->execution.clocks;
+    uint16_t data_segment = select_segment(segment_override, cpu->ds);
+    if (repeat) {
+        if (opcode != 0xa4 && opcode != 0xab && opcode != 0xac) return 0;
+        if (!r[CX]) return 2;
+        unsigned cycles = string_step(m, opcode, data_segment);
+        if (--r[CX]) cpu->ip = ip; /* Interrupts restart the full prefixed instruction. */
+        return cycles;
     }
-    uint8_t opcode = fetch_byte(m);
-    m->execution.opcode = opcode;
     if (opcode >= 0xb0 && opcode <= 0xb7) {
         set_reg_byte(cpu, opcode & 7, fetch_byte(m));
         return 1;
@@ -231,7 +230,7 @@ unsigned awb_cpu_step(awb_machine *m)
     operand op;
     switch (opcode) {
     case 0x08: /* OR r/m8, r8 */
-        op = decode(m);
+        op = decode(m, segment_override);
         value = (uint8_t)(read_byte_operand(m, op) | reg_byte(cpu, op.field));
         write_byte_operand(m, op, value);
         set_logic_flags(cpu, value, 0x80);
@@ -245,13 +244,13 @@ unsigned awb_cpu_step(awb_machine *m)
     case 0x0e: push(m, cpu->cs); return 3;
     case 0x1f: cpu->ds = pop(m); return 3;
     case 0x31: /* XOR r/m16, r16 */
-        op = decode(m);
+        op = decode(m, segment_override);
         word = (uint16_t)(read_word_operand(m, op) ^ r[op.field]);
         write_word_operand(m, op, word);
         set_logic_flags(cpu, word, 0x8000);
         return op.mode == 3 ? 2 : 6;
     case 0x33: /* XOR r16, r/m16 */
-        op = decode(m);
+        op = decode(m, segment_override);
         r[op.field] ^= read_word_operand(m, op);
         set_logic_flags(cpu, r[op.field], 0x8000);
         return op.mode == 3 ? 1 : 2;
@@ -268,7 +267,7 @@ unsigned awb_cpu_step(awb_machine *m)
         }
         return 2;
     case 0x80:
-        op = decode(m);
+        op = decode(m, segment_override);
         byte = fetch_byte(m);
         value = read_byte_operand(m, op);
         switch (op.field) {
@@ -283,19 +282,19 @@ unsigned awb_cpu_step(awb_machine *m)
         }
         return op.mode == 3 ? 2 : 6;
     case 0x89:
-        op = decode(m);
+        op = decode(m, segment_override);
         write_word_operand(m, op, r[op.field]);
         return op.mode == 3 ? 2 : 5;
     case 0x8a:
-        op = decode(m);
+        op = decode(m, segment_override);
         set_reg_byte(cpu, op.field, read_byte_operand(m, op));
         return op.mode == 3 ? 2 : 5;
     case 0x8b: /* MOV r16, r/m16 */
-        op = decode(m);
+        op = decode(m, segment_override);
         r[op.field] = read_word_operand(m, op);
         return 1;
     case 0x8e:
-        op = decode(m);
+        op = decode(m, segment_override);
         word = read_word_operand(m, op);
         switch (op.field) {
         case 0: cpu->es = word; return 2;
@@ -306,15 +305,25 @@ unsigned awb_cpu_step(awb_machine *m)
     case 0x90: return 3;
     case 0xa0:
         address = fetch_word(m);
-        set_reg_byte(cpu, 0, awb_read(m, physical(cpu->ds, address)));
+        set_reg_byte(cpu, 0, awb_read(m, physical(data_segment, address)));
         return 5;
-    case 0xa1: address = fetch_word(m); r[AX] = read_word(m, cpu->ds, address); return 5;
-    case 0xa2: address = fetch_word(m); awb_write(m, physical(cpu->ds, address), reg_byte(cpu, 0)); return 3;
-    case 0xa3: address = fetch_word(m); write_word(m, cpu->ds, address, r[AX]); return 3;
-    case 0xa4: case 0xab: case 0xac: return string_step(m, opcode);
+    case 0xa1: address = fetch_word(m); r[AX] = read_word(m, data_segment, address); return 5;
+    case 0xa2: address = fetch_word(m); awb_write(m, physical(data_segment, address), reg_byte(cpu, 0)); return 3;
+    case 0xa3: address = fetch_word(m); write_word(m, data_segment, address, r[AX]); return 3;
+    case 0xa4: case 0xab: case 0xac: return string_step(m, opcode, data_segment);
     case 0xc3: /* RET near */
         cpu->ip = pop(m);
         return 6;
+    case 0xc6: case 0xc7: /* MOV r/m, immediate (/0) */
+        op = decode(m, segment_override);
+        if (op.field != 0) return 0;
+        if (opcode == 0xc6) write_byte_operand(m, op, fetch_byte(m));
+        else write_word_operand(m, op, fetch_word(m));
+        return 1;
+    case 0xcb: /* RET far */
+        cpu->ip = pop(m);
+        cpu->cs = pop(m);
+        return 8;
     case 0xcf:
         cpu->ip = pop(m);
         cpu->cs = pop(m);
@@ -339,23 +348,21 @@ unsigned awb_cpu_step(awb_machine *m)
         push(m, cpu->ip);
         cpu->ip = (uint16_t)(cpu->ip + word);
         return 5;
-    case 0xea:
+    case 0x9a: case 0xea: /* Far CALL and JMP with an immediate pointer. */
         address = fetch_word(m);
-        cpu->cs = fetch_word(m);
+        word = fetch_word(m);
+        if (opcode == 0x9a) {
+            push(m, cpu->cs);
+            push(m, cpu->ip);
+        }
+        cpu->cs = word;
         cpu->ip = address;
-        return 7;
+        return opcode == 0x9a ? 10 : 7;
     case 0xeb: byte = fetch_byte(m); jump_relative(cpu, byte); return 4;
     case 0xee: awb_out(m, (uint8_t)r[DX], reg_byte(cpu, 0)); return 6;
-    case 0xf3:
-        byte = fetch_byte(m);
-        if (byte != 0xa4 && byte != 0xab && byte != 0xac) return 0;
-        if (!r[CX]) return 2;
-        value = (uint8_t)string_step(m, byte);
-        if (--r[CX]) cpu->ip = ip; /* Keep repeat interruptible between elements. */
-        return value;
     case 0xf4: cpu->halted = true; return 1;
     case 0xf6:
-        op = decode(m);
+        op = decode(m, segment_override);
         if (op.field != 0) return 0;
         byte = fetch_byte(m);
         set_logic_flags(cpu, read_byte_operand(m, op) & byte, 0x80);
@@ -366,4 +373,44 @@ unsigned awb_cpu_step(awb_machine *m)
     case 0xfd: cpu->flags |= FLAG_DF; return 2;
     default: return 0;
     }
+}
+
+unsigned awb_cpu_step(awb_machine *m)
+{
+    awb_cpu *cpu = &m->cpu;
+    unsigned pending = m->ports[0xb2] & m->ports[0xb4];
+    if (pending && (cpu->flags & FLAG_IF) && !cpu->interrupt_inhibit)
+        return interrupt(m, pending);
+    cpu->interrupt_inhibit = false;
+    if (cpu->halted) return 1;
+
+    uint16_t ip = cpu->ip;
+    m->execution.instruction_address = physical(cpu->cs, ip) & 0xfffff;
+    if (m->execution.instruction_address == RESET_ADDRESS &&
+        (!m->boot.firmware_supplied || m->boot.firmware_locked) && !m->boot.cartridge_entered) {
+        m->boot.cartridge_entered = true;
+        m->boot.entry_clock = m->execution.clocks;
+    }
+    int32_t segment_override = -1;
+    unsigned override_clocks = 0;
+    bool repeat = false;
+    do {
+        m->execution.instruction_address = physical(cpu->cs, cpu->ip) & 0xfffff;
+        uint8_t opcode = fetch_byte(m);
+        m->execution.opcode = opcode;
+        switch (opcode) {
+        case 0x26: segment_override = cpu->es; break;
+        case 0x2e: segment_override = cpu->cs; break;
+        case 0x36: segment_override = cpu->ss; break;
+        case 0x3e: segment_override = cpu->ds; break;
+        case 0xf3: repeat = true; continue;
+        default: {
+            unsigned cycles = execute_instruction(m, opcode, ip, segment_override, repeat);
+            return cycles ? cycles + override_clocks : 0;
+        }
+        }
+        ++override_clocks;
+    } while (cpu->ip != ip);
+    /* A whole code segment of prefixes has no instruction to execute. */
+    return 0;
 }
