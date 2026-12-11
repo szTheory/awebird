@@ -1,4 +1,4 @@
-name: Public history
+name: Public checks
 
 on:
   push:
@@ -18,3 +18,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: tools/check-public-tree.sh --history HEAD
+
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBFUTURO=ON
+      - run: cmake --build build --parallel 2
+      - run: ctest --test-dir build --output-on-failure

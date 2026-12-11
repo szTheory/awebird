@@ -1,0 +1,62 @@
+#ifndef AWEBIRD_MACHINE_H
+#define AWEBIRD_MACHINE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define AWB_WIDTH 224u
+#define AWB_HEIGHT 144u
+#define AWB_CLOCK_HZ 3072000u
+#define AWB_FRAME_CLOCKS 40704u
+#define AWB_AUDIO_HZ 48000u
+#define AWB_AUDIO_FRAMES 636u
+#define AWB_AUDIO_CHANNELS 2u
+#define AWB_ROM_BYTES 131072u
+
+/* Each direction group has its own four physical positions, 1 through 4. */
+enum awb_button {
+    AWB_Y1 = 1u << 0, AWB_Y2 = 1u << 1, AWB_Y3 = 1u << 2, AWB_Y4 = 1u << 3,
+    AWB_X1 = 1u << 4, AWB_X2 = 1u << 5, AWB_X3 = 1u << 6, AWB_X4 = 1u << 7,
+    AWB_START = 1u << 9, AWB_A = 1u << 10, AWB_B = 1u << 11
+};
+#define AWB_BUTTON_MASK UINT32_C(0xeff)
+
+typedef enum {
+    AWB_OK, AWB_INVALID_ARGUMENT, AWB_TRUNCATED_FOOTER, AWB_INVALID_ROM_SIZE,
+    AWB_INVALID_FOOTER, AWB_UNSUPPORTED_HARDWARE, AWB_UNSUPPORTED_MAPPER,
+    AWB_UNSUPPORTED_SAVE, AWB_UNSUPPORTED_CARTRIDGE, AWB_NOT_LOADED,
+    AWB_UNSUPPORTED_OPCODE
+} awb_status;
+
+typedef struct awb_machine awb_machine;
+/* The optional allocator pair owns all storage for one machine. */
+typedef struct {
+    void *(*allocate)(void *context, size_t bytes);
+    void (*deallocate)(void *context, void *allocation);
+    void *context;
+} awb_allocator;
+
+typedef struct {
+    uint8_t pixels[AWB_HEIGHT * AWB_WIDTH];
+    int16_t audio[AWB_AUDIO_FRAMES * AWB_AUDIO_CHANNELS];
+} awb_frame;
+
+typedef struct {
+    uint64_t clocks;
+    uint32_t instruction_address;
+    uint8_t opcode;
+} awb_execution;
+
+awb_machine *awb_create(const awb_allocator *allocator);
+void awb_destroy(awb_machine *machine);
+/* The diagnostic starts at the cartridge entry. Successful load copies the ROM.
+ * A failed load leaves the current machine intact. */
+awb_status awb_load_diagnostic(awb_machine *machine, const void *rom, size_t size);
+bool awb_is_portrait(const awb_machine *machine);
+/* Output remains owned by the machine until the next load, run or destroy. */
+awb_status awb_run_frame(awb_machine *machine, uint32_t buttons, const awb_frame **frame);
+awb_execution awb_get_execution(const awb_machine *machine);
+const char *awb_status_string(awb_status status);
+
+#endif
