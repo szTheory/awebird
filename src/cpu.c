@@ -70,6 +70,11 @@ unsigned awb_cpu_step(awb_machine *m)
     if (cpu->halted) return 1;
 
     m->execution.instruction_address = physical(cpu->cs, cpu->ip) & 0xfffff;
+    if (m->execution.instruction_address == RESET_ADDRESS &&
+        (!m->boot.firmware_supplied || m->boot.firmware_locked) && !m->boot.cartridge_entered) {
+        m->boot.cartridge_entered = true;
+        m->boot.entry_clock = m->execution.clocks;
+    }
     uint8_t opcode = fetch_byte(m);
     m->execution.opcode = opcode;
 

@@ -39,6 +39,12 @@ if(BUILD_TESTING)
   awb_warnings(awebird-diagnostic)
   add_test(NAME diagnostic COMMAND awebird-diagnostic "${landscape}" "${portrait}")
 
+  add_executable(awebird-firmware-overlay tests/firmware-overlay.c)
+  target_link_libraries(awebird-firmware-overlay PRIVATE awebird)
+  add_dependencies(awebird-firmware-overlay diagnostic_cartridges)
+  awb_warnings(awebird-firmware-overlay)
+  add_test(NAME generated_firmware_overlay COMMAND awebird-firmware-overlay "${landscape}")
+
   awb_machine_library(awebird_wrong_line)
   target_compile_definitions(awebird_wrong_line PRIVATE AWB_TEST_DELAY_LINE_IRQ)
   add_executable(awebird-wrong-line tests/diagnostic.c)

@@ -4,6 +4,7 @@
 #include <awebird/machine.h>
 
 enum { MONO_RAM_BYTES = 0x4000, LINE_CLOCKS = 256, FRAME_LINES = 159 };
+enum { FIRMWARE_BASE = 0xff000, RESET_ADDRESS = 0xffff0, FIRMWARE_LOCKOUT = 1 };
 enum { IRQ_LINE_MATCH = 0x10, IRQ_VBLANK = 0x40 };
 
 typedef struct {
@@ -15,6 +16,7 @@ typedef struct {
 struct awb_machine {
     awb_allocator allocator;
     uint8_t rom[AWB_ROM_BYTES];
+    uint8_t firmware[AWB_FIRMWARE_BYTES];
     uint8_t ram[MONO_RAM_BYTES];
     uint8_t ports[256];
     uint8_t sprite_table[512];
@@ -22,6 +24,7 @@ struct awb_machine {
     awb_cpu cpu;
     awb_frame frame;
     awb_execution execution;
+    awb_boot boot;
     uint32_t buttons;
     unsigned line, dot, cycles_left, audio_index;
     unsigned wave_position, wave_clocks;

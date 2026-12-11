@@ -45,6 +45,11 @@ awb_execution awb_get_execution(const awb_machine *m)
     return m ? m->execution : (awb_execution){0};
 }
 
+awb_boot awb_get_boot(const awb_machine *m)
+{
+    return m ? m->boot : (awb_boot){0};
+}
+
 static unsigned line_compare(uint8_t configured)
 {
 #ifdef AWB_TEST_DELAY_LINE_IRQ

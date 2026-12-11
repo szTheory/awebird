@@ -13,6 +13,7 @@
 #define AWB_AUDIO_FRAMES 636u
 #define AWB_AUDIO_CHANNELS 2u
 #define AWB_ROM_BYTES 131072u
+#define AWB_FIRMWARE_BYTES 4096u
 
 /* Each direction group has its own four physical positions, 1 through 4. */
 enum awb_button {
@@ -26,7 +27,7 @@ typedef enum {
     AWB_OK, AWB_INVALID_ARGUMENT, AWB_TRUNCATED_FOOTER, AWB_INVALID_ROM_SIZE,
     AWB_INVALID_FOOTER, AWB_UNSUPPORTED_HARDWARE, AWB_UNSUPPORTED_MAPPER,
     AWB_UNSUPPORTED_SAVE, AWB_UNSUPPORTED_CARTRIDGE, AWB_NOT_LOADED,
-    AWB_UNSUPPORTED_OPCODE
+    AWB_UNSUPPORTED_OPCODE, AWB_MISSING_FIRMWARE, AWB_INVALID_FIRMWARE
 } awb_status;
 
 typedef struct awb_machine awb_machine;
@@ -48,11 +49,24 @@ typedef struct {
     uint8_t opcode;
 } awb_execution;
 
+typedef struct {
+    bool firmware_supplied;
+    bool firmware_locked;
+    bool cartridge_entered;
+    uint64_t lockout_clock;
+    uint64_t entry_clock;
+} awb_boot;
+
 awb_machine *awb_create(const awb_allocator *allocator);
 void awb_destroy(awb_machine *machine);
 /* The diagnostic starts at the cartridge entry. Successful load copies the ROM.
  * A failed load leaves the current machine intact. */
 awb_status awb_load_diagnostic(awb_machine *machine, const void *rom, size_t size);
+/* Start the same diagnostic through an owner-supplied original-size firmware
+ * image from the reset vector. A successful load owns both byte spans. */
+awb_status awb_load_with_firmware(awb_machine *machine, const void *rom, size_t rom_size,
+                                 const void *firmware, size_t firmware_size);
+awb_boot awb_get_boot(const awb_machine *machine);
 bool awb_is_portrait(const awb_machine *machine);
 /* Output remains owned by the machine until the next load, run or destroy. */
 awb_status awb_run_frame(awb_machine *machine, uint32_t buttons, const awb_frame **frame);
