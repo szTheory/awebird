@@ -1,4 +1,4 @@
-name: Public history
+name: Public checks
 
 on:
   push:
@@ -18,3 +18,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: tools/check-public-tree.sh --history HEAD
+
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build pinned Metis ASWAN firmware
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends nasm
+          metis="$(mktemp -d)"
+          git -C "$metis" init --quiet
+          git -C "$metis" fetch --quiet --depth 1 https://github.com/asiekierka/metis-ipl.git 2eb5a7c1d25d903e529236b463d48c3a4c761d97
+          git -C "$metis" checkout --quiet --detach FETCH_HEAD
+          make -C "$metis" ipl_aswan.bin
+          echo "METIS_FIRMWARE=$metis/ipl_aswan.bin" >> "$GITHUB_ENV"
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBFUTURO=ON -DAWB_ENABLE_LIBRETRO=ON -DAWB_METIS_FIRMWARE="$METIS_FIRMWARE"
+      - run: cmake --build build --parallel 2
+      - run: ctest --test-dir build --output-on-failure

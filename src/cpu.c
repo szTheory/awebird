@@ -1,0 +1,352 @@
+#include "machine_internal.h"
+
+enum {
+    FLAG_CF = 1, FLAG_PF = 4, FLAG_AF = 0x10, FLAG_ZF = 0x40, FLAG_SF = 0x80,
+    FLAG_TF = 0x100, FLAG_IF = 0x200, FLAG_DF = 0x400, FLAG_OF = 0x800
+};
+
+static uint32_t physical(uint16_t segment, uint16_t offset)
+{
+    return ((uint32_t)segment << 4) + offset;
+}
+
+static uint8_t fetch_byte(awb_machine *m)
+{
+    uint8_t value = awb_read(m, physical(m->cpu.cs, m->cpu.ip));
+    ++m->cpu.ip;
+    return value;
+}
+
+static uint16_t fetch_word(awb_machine *m)
+{
+    uint8_t lo = fetch_byte(m);
+    return (uint16_t)(lo | (fetch_byte(m) << 8));
+}
+
+static uint16_t read_word(const awb_machine *m, uint16_t segment, uint16_t offset)
+{
+    return (uint16_t)(awb_read(m, physical(segment, offset)) |
+        (awb_read(m, physical(segment, (uint16_t)(offset + 1))) << 8));
+}
+
+static void write_word(awb_machine *m, uint16_t segment, uint16_t offset, uint16_t value)
+{
+    awb_write(m, physical(segment, offset), (uint8_t)value);
+    awb_write(m, physical(segment, (uint16_t)(offset + 1)), (uint8_t)(value >> 8));
+}
+
+static void push(awb_machine *m, uint16_t value)
+{
+    m->cpu.r[SP] -= 2;
+    write_word(m, m->cpu.ss, m->cpu.r[SP], value);
+}
+
+static uint16_t pop(awb_machine *m)
+{
+    uint16_t value = read_word(m, m->cpu.ss, m->cpu.r[SP]);
+    m->cpu.r[SP] += 2;
+    return value;
+}
+
+static uint8_t reg_byte(const awb_cpu *cpu, unsigned reg)
+{
+    return (uint8_t)(cpu->r[reg & 3] >> (reg & 4 ? 8 : 0));
+}
+
+static void set_reg_byte(awb_cpu *cpu, unsigned reg, uint8_t value)
+{
+    unsigned shift = reg & 4 ? 8 : 0;
+    cpu->r[reg & 3] = (uint16_t)((cpu->r[reg & 3] & ~(0xffu << shift)) |
+                                  ((unsigned)value << shift));
+}
+
+typedef struct {
+    unsigned reg, field, mode;
+    uint16_t segment, offset;
+} operand;
+
+static operand decode(awb_machine *m)
+{
+    uint8_t modrm = fetch_byte(m);
+    operand op = {.reg = modrm & 7u, .field = (modrm >> 3) & 7u, .mode = modrm >> 6};
+    if (op.mode == 3) return op;
+    const uint16_t *r = m->cpu.r;
+    op.segment = m->cpu.ds;
+    switch (op.reg) {
+    case 0: op.offset = (uint16_t)(r[BX] + r[SI]); break;
+    case 1: op.offset = (uint16_t)(r[BX] + r[DI]); break;
+    case 2: op.offset = (uint16_t)(r[BP] + r[SI]); op.segment = m->cpu.ss; break;
+    case 3: op.offset = (uint16_t)(r[BP] + r[DI]); op.segment = m->cpu.ss; break;
+    case 4: op.offset = r[SI]; break;
+    case 5: op.offset = r[DI]; break;
+    case 6:
+        if (op.mode == 0) {
+            op.offset = fetch_word(m);
+            return op;
+        }
+        op.offset = r[BP];
+        op.segment = m->cpu.ss;
+        break;
+    case 7: op.offset = r[BX]; break;
+    }
+    if (op.mode == 1) {
+        unsigned byte = fetch_byte(m);
+        op.offset = (uint16_t)(op.offset + byte - (byte & 0x80 ? 256 : 0));
+    } else if (op.mode == 2) {
+        op.offset += fetch_word(m);
+    }
+    return op;
+}
+
+static uint8_t read_byte_operand(const awb_machine *m, operand op)
+{
+    return op.mode == 3 ? reg_byte(&m->cpu, op.reg) : awb_read(m, physical(op.segment, op.offset));
+}
+
+static void write_byte_operand(awb_machine *m, operand op, uint8_t value)
+{
+    if (op.mode == 3) set_reg_byte(&m->cpu, op.reg, value);
+    else awb_write(m, physical(op.segment, op.offset), value);
+}
+
+static uint16_t read_word_operand(const awb_machine *m, operand op)
+{
+    return op.mode == 3 ? m->cpu.r[op.reg] : read_word(m, op.segment, op.offset);
+}
+
+static void write_word_operand(awb_machine *m, operand op, uint16_t value)
+{
+    if (op.mode == 3) m->cpu.r[op.reg] = value;
+    else write_word(m, op.segment, op.offset, value);
+}
+
+static void set_logic_flags(awb_cpu *cpu, unsigned value, unsigned sign)
+{
+    cpu->flags &= (uint16_t)~(FLAG_CF | FLAG_PF | FLAG_AF | FLAG_ZF | FLAG_SF | FLAG_OF);
+    if (value == 0) cpu->flags |= FLAG_ZF;
+    if (value & sign) cpu->flags |= FLAG_SF;
+    unsigned parity = value ^ (value >> 4);
+    if ((0x9669u >> (parity & 15)) & 1) cpu->flags |= FLAG_PF;
+}
+
+static uint8_t add_sub_byte(awb_cpu *cpu, uint8_t a, uint8_t b, bool subtract)
+{
+    uint8_t value = (uint8_t)(subtract ? a - b : a + b);
+    set_logic_flags(cpu, value, 0x80);
+    if (subtract ? a < b : (unsigned)a + b > UINT8_MAX) cpu->flags |= FLAG_CF;
+    if ((a ^ b ^ value) & 0x10) cpu->flags |= FLAG_AF;
+    if (((a ^ b) & 0x80) == (subtract ? 0x80 : 0) && ((a ^ value) & 0x80))
+        cpu->flags |= FLAG_OF;
+    return value;
+}
+
+static unsigned interrupt(awb_machine *m, unsigned pending)
+{
+    unsigned index = 7;
+    while ((pending & (1u << index)) == 0) --index;
+    uint16_t vector = (uint16_t)((m->ports[0xb0] | index) * 4);
+    push(m, m->cpu.flags);
+    push(m, m->cpu.cs);
+    push(m, m->cpu.ip);
+    m->cpu.flags &= (uint16_t)~(FLAG_IF | FLAG_TF);
+    m->cpu.ip = read_word(m, 0, vector);
+    m->cpu.cs = read_word(m, 0, (uint16_t)(vector + 2));
+    m->cpu.halted = false;
+    return 32;
+}
+
+static void jump_relative(awb_cpu *cpu, unsigned displacement)
+{
+    cpu->ip = (uint16_t)(cpu->ip + displacement - (displacement & 0x80 ? 256 : 0));
+}
+
+static unsigned string_step(awb_machine *m, uint8_t opcode)
+{
+    awb_cpu *cpu = &m->cpu;
+    uint16_t *r = cpu->r;
+    int step = cpu->flags & FLAG_DF ? -1 : 1;
+    switch (opcode) {
+    case 0xa4: /* MOVSB */
+        awb_write(m, physical(cpu->es, r[DI]), awb_read(m, physical(cpu->ds, r[SI])));
+        r[SI] = (uint16_t)(r[SI] + step);
+        r[DI] = (uint16_t)(r[DI] + step);
+        return 5;
+    case 0xab: /* STOSW */
+        write_word(m, cpu->es, r[DI], r[AX]);
+        r[DI] = (uint16_t)(r[DI] + 2 * step);
+        return 3;
+    case 0xac: /* LODSB */
+        set_reg_byte(cpu, 0, awb_read(m, physical(cpu->ds, r[SI])));
+        r[SI] = (uint16_t)(r[SI] + step);
+        return 5;
+    default: return 0;
+    }
+}
+
+static void out_word(awb_machine *m, uint8_t port, uint16_t value)
+{
+    awb_out(m, port, (uint8_t)value);
+    awb_out(m, (uint8_t)(port + 1), (uint8_t)(value >> 8));
+}
+
+unsigned awb_cpu_step(awb_machine *m)
+{
+    awb_cpu *cpu = &m->cpu;
+    uint16_t *r = cpu->r;
+    unsigned pending = m->ports[0xb2] & m->ports[0xb4];
+    if (pending && (cpu->flags & FLAG_IF) && !cpu->interrupt_inhibit)
+        return interrupt(m, pending);
+    cpu->interrupt_inhibit = false;
+    if (cpu->halted) return 1;
+
+    uint16_t ip = cpu->ip;
+    m->execution.instruction_address = physical(cpu->cs, ip) & 0xfffff;
+    if (m->execution.instruction_address == RESET_ADDRESS &&
+        (!m->boot.firmware_supplied || m->boot.firmware_locked) && !m->boot.cartridge_entered) {
+        m->boot.cartridge_entered = true;
+        m->boot.entry_clock = m->execution.clocks;
+    }
+    uint8_t opcode = fetch_byte(m);
+    m->execution.opcode = opcode;
+    if (opcode >= 0xb0 && opcode <= 0xb7) {
+        set_reg_byte(cpu, opcode & 7, fetch_byte(m));
+        return 1;
+    }
+    if (opcode >= 0xb8 && opcode <= 0xbf) {
+        r[opcode & 7] = fetch_word(m);
+        return 1;
+    }
+    if (opcode >= 0x50 && opcode <= 0x57) {
+        push(m, r[opcode & 7]);
+        return 3;
+    }
+    if (opcode >= 0x58 && opcode <= 0x5f) {
+        uint16_t value = pop(m);
+        r[opcode & 7] = value;
+        return 3;
+    }
+
+    uint16_t address, word;
+    uint8_t byte, value;
+    operand op;
+    switch (opcode) {
+    case 0x08: /* OR r/m8, r8 */
+        op = decode(m);
+        value = (uint8_t)(read_byte_operand(m, op) | reg_byte(cpu, op.field));
+        write_byte_operand(m, op, value);
+        set_logic_flags(cpu, value, 0x80);
+        return op.mode == 3 ? 2 : 6;
+    case 0x0c: case 0x24: case 0xa8: /* OR, AND, TEST AL, imm8 */
+        byte = fetch_byte(m);
+        value = (uint8_t)(opcode == 0x0c ? reg_byte(cpu, 0) | byte : reg_byte(cpu, 0) & byte);
+        if (opcode != 0xa8) set_reg_byte(cpu, 0, value);
+        set_logic_flags(cpu, value, 0x80);
+        return 2;
+    case 0x0e: push(m, cpu->cs); return 3;
+    case 0x1f: cpu->ds = pop(m); return 3;
+    case 0x31: /* XOR r/m16, r16 */
+        op = decode(m);
+        word = (uint16_t)(read_word_operand(m, op) ^ r[op.field]);
+        write_word_operand(m, op, word);
+        set_logic_flags(cpu, word, 0x8000);
+        return op.mode == 3 ? 2 : 6;
+    case 0x3c: /* CMP AL, imm8 */
+        byte = fetch_byte(m);
+        add_sub_byte(cpu, reg_byte(cpu, 0), byte, true);
+        return 2;
+    case 0x68: word = fetch_word(m); push(m, word); return 3;
+    case 0x74: case 0x75:
+        byte = fetch_byte(m);
+        if (((cpu->flags & FLAG_ZF) != 0) == (opcode == 0x74)) {
+            jump_relative(cpu, byte);
+            return 4;
+        }
+        return 2;
+    case 0x80:
+        op = decode(m);
+        byte = fetch_byte(m);
+        value = read_byte_operand(m, op);
+        switch (op.field) {
+        case 0: write_byte_operand(m, op, add_sub_byte(cpu, value, byte, false)); break;
+        case 4:
+            value &= byte;
+            write_byte_operand(m, op, value);
+            set_logic_flags(cpu, value, 0x80);
+            break;
+        case 7: add_sub_byte(cpu, value, byte, true); break;
+        default: return 0;
+        }
+        return op.mode == 3 ? 2 : 6;
+    case 0x89:
+        op = decode(m);
+        write_word_operand(m, op, r[op.field]);
+        return op.mode == 3 ? 2 : 5;
+    case 0x8a:
+        op = decode(m);
+        set_reg_byte(cpu, op.field, read_byte_operand(m, op));
+        return op.mode == 3 ? 2 : 5;
+    case 0x8e:
+        op = decode(m);
+        word = read_word_operand(m, op);
+        switch (op.field) {
+        case 0: cpu->es = word; return 2;
+        case 2: cpu->ss = word; cpu->interrupt_inhibit = true; return 2;
+        case 3: cpu->ds = word; return 2;
+        default: return 0;
+        }
+    case 0x90: return 3;
+    case 0xa0:
+        address = fetch_word(m);
+        set_reg_byte(cpu, 0, awb_read(m, physical(cpu->ds, address)));
+        return 5;
+    case 0xa1: address = fetch_word(m); r[AX] = read_word(m, cpu->ds, address); return 5;
+    case 0xa2: address = fetch_word(m); awb_write(m, physical(cpu->ds, address), reg_byte(cpu, 0)); return 3;
+    case 0xa3: address = fetch_word(m); write_word(m, cpu->ds, address, r[AX]); return 3;
+    case 0xa4: case 0xab: case 0xac: return string_step(m, opcode);
+    case 0xcf:
+        cpu->ip = pop(m);
+        cpu->cs = pop(m);
+        cpu->flags = pop(m);
+        return 10;
+    case 0xe2:
+        byte = fetch_byte(m);
+        if (--r[CX]) {
+            jump_relative(cpu, byte);
+            return 5;
+        }
+        return 2;
+    case 0xe4: byte = fetch_byte(m); set_reg_byte(cpu, 0, awb_in(m, byte)); return 6;
+    case 0xe5:
+        byte = fetch_byte(m);
+        r[AX] = (uint16_t)(awb_in(m, byte) | (awb_in(m, (uint8_t)(byte + 1)) << 8));
+        return 6;
+    case 0xe6: byte = fetch_byte(m); awb_out(m, byte, reg_byte(cpu, 0)); return 6;
+    case 0xe7: byte = fetch_byte(m); out_word(m, byte, r[AX]); return 6;
+    case 0xea:
+        address = fetch_word(m);
+        cpu->cs = fetch_word(m);
+        cpu->ip = address;
+        return 7;
+    case 0xeb: byte = fetch_byte(m); jump_relative(cpu, byte); return 4;
+    case 0xee: awb_out(m, (uint8_t)r[DX], reg_byte(cpu, 0)); return 6;
+    case 0xf3:
+        byte = fetch_byte(m);
+        if (byte != 0xa4 && byte != 0xab && byte != 0xac) return 0;
+        if (!r[CX]) return 2;
+        value = (uint8_t)string_step(m, byte);
+        if (--r[CX]) cpu->ip = ip; /* Keep repeat interruptible between elements. */
+        return value;
+    case 0xf4: cpu->halted = true; return 1;
+    case 0xf6:
+        op = decode(m);
+        if (op.field != 0) return 0;
+        byte = fetch_byte(m);
+        set_logic_flags(cpu, read_byte_operand(m, op) & byte, 0x80);
+        return op.mode == 3 ? 2 : 5;
+    case 0xfa: cpu->flags &= (uint16_t)~FLAG_IF; return 4;
+    case 0xfb: cpu->flags |= FLAG_IF; cpu->interrupt_inhibit = true; return 4;
+    case 0xfc: cpu->flags &= (uint16_t)~FLAG_DF; return 2;
+    case 0xfd: cpu->flags |= FLAG_DF; return 2;
+    default: return 0;
+    }
+}

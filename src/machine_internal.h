@@ -1,0 +1,54 @@
+#ifndef AWEBIRD_MACHINE_INTERNAL_H
+#define AWEBIRD_MACHINE_INTERNAL_H
+
+#include <awebird/machine.h>
+
+enum { MONO_RAM_BYTES = 0x4000, LINE_CLOCKS = 256, FRAME_LINES = 159 };
+enum { FIRMWARE_BASE = 0xff000, RESET_ADDRESS = 0xffff0, FIRMWARE_LOCKOUT = 1 };
+enum { EEPROM_WORDS = 64 };
+enum { IRQ_LINE_MATCH = 0x10, IRQ_VBLANK = 0x40 };
+
+enum { AX, CX, DX, BX, SP, BP, SI, DI };
+
+typedef struct {
+    uint16_t r[8];
+    uint16_t cs, ds, es, ss, ip, flags;
+    bool halted;
+    bool interrupt_inhibit;
+} awb_cpu;
+
+struct awb_machine {
+    awb_allocator allocator;
+    uint8_t rom[AWB_ROM_BYTES];
+    uint8_t *large_rom;
+    size_t rom_mask;
+    uint8_t firmware[AWB_FIRMWARE_BYTES];
+    uint8_t sram[AWB_SRAM_BYTES];
+    uint16_t eeprom[EEPROM_WORDS];
+    uint16_t eeprom_read;
+    bool eeprom_write_enable, eeprom_protected, eeprom_read_done, has_sram;
+    uint8_t ram[MONO_RAM_BYTES];
+    uint8_t ports[256];
+    uint8_t sprite_table[512];
+    unsigned sprite_first, sprite_count;
+    awb_cpu cpu;
+    awb_frame frame;
+    awb_execution execution;
+    awb_boot boot;
+    uint32_t buttons;
+    unsigned line, dot, cycles_left, audio_index;
+    unsigned wave_position, wave_clocks;
+    bool loaded, portrait, faulted;
+};
+
+uint8_t awb_read(const awb_machine *machine, uint32_t address);
+void awb_write(awb_machine *machine, uint32_t address, uint8_t value);
+uint8_t awb_in(const awb_machine *machine, uint8_t port);
+void awb_out(awb_machine *machine, uint8_t port, uint8_t value);
+/* Returns CPU clocks for a step, or zero at an unsupported instruction. */
+unsigned awb_cpu_step(awb_machine *machine);
+void awb_latch_sprites(awb_machine *machine);
+void awb_render_line(awb_machine *machine);
+void awb_tick_audio(awb_machine *machine);
+
+#endif

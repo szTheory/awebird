@@ -1,0 +1,274 @@
+--- a/src/synthetic.c
++++ b/src/synthetic.c
+@@ -1,6 +1,10 @@
++/* Modified by the AweBird project to register the WonderSwan diagnostic profile. */
+ #include <libfuturo/libfuturo.h>
+
+ #include "libfuturo_internal.h"
++#if defined(LF_HAS_AWEBIRD)
++#include "profile.h"
++#endif
+
+ #include <stdlib.h>
+ #include <string.h>
+@@ -24,7 +28,7 @@
+ static const char k_synthetic_core_id[] = "synthetic";
+ static const char k_synthetic_media_identity[] = "synthetic-media-v1";
+ static const char k_synthetic_configuration_id[] = "synthetic-default";
+-#if !defined(LF_WEB_BUILD)
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+ static const char k_nesturbator_profile_id[] = "nesturbator-ntsc-v1";
+ #endif
+ #if defined(LF_HAS_MUHTARI)
+@@ -42,11 +46,12 @@
+
+ typedef enum lf_owner_kind {
+   LF_OWNER_SYNTHETIC = 1,
+-#if !defined(LF_WEB_BUILD)
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   LF_OWNER_NESTURBATOR = 2,
+ #endif
+   LF_OWNER_MUHTARI = 3,
+-  LF_OWNER_GABBABOY = 4
++  LF_OWNER_GABBABOY = 4,
++  LF_OWNER_AWEBIRD = 5
+ } lf_owner_kind;
+
+ struct lf_instance {
+@@ -61,10 +66,13 @@
+   lf_allocate_fn allocate;
+   lf_deallocate_fn deallocate;
+   void *allocator_context;
+-#if !defined(LF_WEB_BUILD)
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   lf_nesturbator_state *nesturbator;
+ #endif
+   lf_muhtari_state *muhtari;
++#if defined(LF_HAS_AWEBIRD)
++  lf_awebird awebird;
++#endif
+ #if defined(LF_HAS_GABBABOY)
+   lf_gabbaboy_state *gabbaboy;
+ #endif
+@@ -86,7 +94,7 @@
+ }
+
+ static int is_nesturbator_profile(const char *profile_id) {
+-#if defined(LF_WEB_BUILD)
++#if defined(LF_WEB_BUILD) || defined(LF_AWEBIRD_PACKAGE)
+   (void)profile_id;
+   return 0;
+ #else
+@@ -209,7 +217,13 @@
+     }
+     return;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if defined(LF_HAS_AWEBIRD)
++  if (instance->owner_kind == LF_OWNER_AWEBIRD) {
++    awb_destroy(instance->awebird.machine);
++    return;
++  }
++#endif
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     lf_nesturbator_destroy(&instance->nesturbator);
+     return;
+@@ -250,17 +264,13 @@
+                                       &video_extent)) {
+     return LF_LIMIT_EXCEEDED;
+   }
+-  if ((size_t)work_units >
+-      SIZE_MAX / LF_SYNTHETIC_AUDIO_SAMPLES_PER_STEP) {
+-    return LF_LIMIT_EXCEEDED;
+-  }
+-  audio_samples = (size_t)work_units * LF_SYNTHETIC_AUDIO_SAMPLES_PER_STEP;
+   if (work_units > LF_SYNTHETIC_MAX_WORK_UNITS ||
+       instance->cumulative_units > LF_SYNTHETIC_MAX_GUEST_UNITS ||
+       (uint64_t)work_units >
+           (uint64_t)LF_SYNTHETIC_MAX_GUEST_UNITS - instance->cumulative_units) {
+     return LF_LIMIT_EXCEEDED;
+   }
++  audio_samples = (size_t)work_units * LF_SYNTHETIC_AUDIO_SAMPLES_PER_STEP;
+   if (request->video_capacity_bytes < video_extent ||
+       request->audio_capacity_samples < audio_samples) {
+     return LF_BUFFER_TOO_SMALL;
+@@ -314,6 +324,11 @@
+     return LF_INVALID_ARGUMENT;
+   }
+   *out = (lf_profile){.struct_size = sizeof(*out)};
++#if defined(LF_HAS_AWEBIRD)
++  if (lf_awebird_matches(profile_id)) {
++    return lf_awebird_profile(configuration_id, out);
++  }
++#endif
+   if (is_synthetic_profile(profile_id)) {
+     if (configuration_id != NULL) {
+       return LF_UNSUPPORTED;
+@@ -321,7 +336,7 @@
+     fill_synthetic_profile(out);
+     return LF_OK;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (is_nesturbator_profile(profile_id)) {
+     if (configuration_id != NULL) {
+       return LF_UNSUPPORTED;
+@@ -352,6 +367,11 @@
+     return LF_INVALID_ARGUMENT;
+   }
+   *supported = 0U;
++#if defined(LF_HAS_AWEBIRD)
++  if (lf_awebird_matches(profile_id)) {
++    return lf_awebird_capability(configuration_id, capability, supported);
++  }
++#endif
+   if (!is_synthetic_profile(profile_id) && !is_nesturbator_profile(profile_id) &&
+       !is_muhtari_profile(profile_id) && !is_gabbaboy_profile(profile_id)) {
+     return LF_INVALID_ARGUMENT;
+@@ -472,7 +492,12 @@
+     return LF_INVALID_ARGUMENT;
+   }
+   *out = NULL;
+-  if (!is_synthetic_profile(profile_id) && !is_nesturbator_profile(profile_id) &&
++#if defined(LF_HAS_AWEBIRD)
++  const bool awebird_profile = lf_awebird_matches(profile_id);
++#else
++  const int awebird_profile = 0;
++#endif
++  if (!awebird_profile && !is_synthetic_profile(profile_id) && !is_nesturbator_profile(profile_id) &&
+       !is_muhtari_profile(profile_id) && !is_gabbaboy_profile(profile_id)) {
+     return LF_INVALID_ARGUMENT;
+   }
+@@ -496,6 +521,19 @@
+   instance->allocate = allocate;
+   instance->deallocate = deallocate;
+   instance->allocator_context = allocator_context;
++#if defined(LF_HAS_AWEBIRD)
++  if (lf_awebird_matches(profile_id)) {
++    const awb_allocator allocator = {allocate, deallocate, allocator_context};
++    instance->awebird.machine = awb_create(&allocator);
++    if (instance->awebird.machine == NULL) {
++      deallocate(allocator_context, instance);
++      return LF_RESOURCE_EXHAUSTED;
++    }
++    instance->owner_kind = LF_OWNER_AWEBIRD;
++    *out = instance;
++    return LF_OK;
++  }
++#endif
+   if (is_synthetic_profile(profile_id)) {
+     instance->owner_kind = LF_OWNER_SYNTHETIC;
+     instance->media = allocate(allocator_context, LF_SYNTHETIC_MEDIA_EXTENT);
+@@ -545,7 +583,7 @@
+   }
+ #endif
+
+-#if !defined(LF_WEB_BUILD)
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   instance->owner_kind = LF_OWNER_NESTURBATOR;
+   {
+     const lf_status status = lf_nesturbator_create(
+@@ -586,7 +624,12 @@
+   if (instance == NULL || input == NULL) {
+     return LF_INVALID_ARGUMENT;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if defined(LF_HAS_AWEBIRD)
++  if (instance->owner_kind == LF_OWNER_AWEBIRD) {
++    return lf_awebird_input(&instance->awebird, input);
++  }
++#endif
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     return lf_nesturbator_set_input(instance->nesturbator, input);
+   }
+@@ -618,7 +661,12 @@
+     *out = (lf_load_result){.struct_size = sizeof(*out)};
+     return LF_INVALID_ARGUMENT;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if defined(LF_HAS_AWEBIRD)
++  if (instance->owner_kind == LF_OWNER_AWEBIRD) {
++    return lf_awebird_load(&instance->awebird, request, out);
++  }
++#endif
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     return lf_nesturbator_load(instance->nesturbator, request, out);
+   }
+@@ -674,7 +722,12 @@
+   if (out == NULL || out->struct_size != sizeof(*out)) {
+     return LF_INVALID_ARGUMENT;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if defined(LF_HAS_AWEBIRD)
++  if (instance != NULL && instance->owner_kind == LF_OWNER_AWEBIRD) {
++    return lf_awebird_advance(&instance->awebird, request, out);
++  }
++#endif
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance != NULL && instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     return lf_nesturbator_advance(instance->nesturbator, request, out);
+   }
+@@ -710,7 +763,12 @@
+       destination == NULL) {
+     return LF_INVALID_ARGUMENT;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if defined(LF_HAS_AWEBIRD)
++  if (instance->owner_kind == LF_OWNER_AWEBIRD) {
++    return LF_UNSUPPORTED;
++  }
++#endif
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     return lf_nesturbator_copy_media(instance->nesturbator, destination,
+                                      capacity_bytes, out);
+@@ -747,7 +805,12 @@
+       source == NULL || extent_bytes == 0U) {
+     return LF_INVALID_ARGUMENT;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if defined(LF_HAS_AWEBIRD)
++  if (instance->owner_kind == LF_OWNER_AWEBIRD) {
++    return LF_UNSUPPORTED;
++  }
++#endif
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     return lf_nesturbator_import_media(instance->nesturbator, identity,
+                                        source, extent_bytes);
+@@ -784,7 +847,7 @@
+   if (instance == NULL || required_bytes == NULL) {
+     return LF_INVALID_ARGUMENT;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     return lf_nesturbator_get_snapshot_size(instance->nesturbator,
+                                              required_bytes);
+@@ -806,10 +869,13 @@
+
+ lf_status lf_capture_snapshot(lf_instance *instance, uint8_t *destination,
+                               size_t capacity_bytes) {
++#if defined(LF_AWEBIRD_PACKAGE) && !defined(LF_HAS_MUHTARI) && !defined(LF_HAS_GABBABOY)
++  (void)capacity_bytes;
++#endif
+   if (instance == NULL || destination == NULL) {
+     return LF_INVALID_ARGUMENT;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     return lf_nesturbator_capture_snapshot(instance->nesturbator,
+                                             destination, capacity_bytes);
+@@ -835,7 +901,7 @@
+   if (instance == NULL || source == NULL || extent_bytes == 0U) {
+     return LF_INVALID_ARGUMENT;
+   }
+-#if !defined(LF_WEB_BUILD)
++#if !defined(LF_WEB_BUILD) && !defined(LF_AWEBIRD_PACKAGE)
+   if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
+     return lf_nesturbator_restore_snapshot(instance->nesturbator, source,
+                                             extent_bytes);
