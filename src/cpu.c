@@ -134,15 +134,48 @@ static void set_logic_flags(awb_cpu *cpu, unsigned value, unsigned sign)
     if ((0x9669u >> (parity & 15)) & 1) cpu->flags |= FLAG_PF;
 }
 
-static uint8_t add_sub_byte(awb_cpu *cpu, uint8_t a, uint8_t b, bool subtract)
+static uint16_t add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,
+                        bool subtract, unsigned carry)
 {
-    uint8_t value = (uint8_t)(subtract ? a - b : a + b);
-    set_logic_flags(cpu, value, 0x80);
-    if (subtract ? a < b : (unsigned)a + b > UINT8_MAX) cpu->flags |= FLAG_CF;
+    uint32_t mask = (uint32_t)sign * 2 - 1;
+    uint32_t rhs = (uint32_t)b + carry;
+    uint32_t full = subtract ? (uint32_t)a - rhs : (uint32_t)a + rhs;
+    uint16_t value = (uint16_t)(full & mask);
+    set_logic_flags(cpu, value, sign);
+    if (subtract ? a < rhs : full > mask) cpu->flags |= FLAG_CF;
     if ((a ^ b ^ value) & 0x10) cpu->flags |= FLAG_AF;
-    if (((a ^ b) & 0x80) == (subtract ? 0x80 : 0) && ((a ^ value) & 0x80))
+    if (((a ^ b) & sign) == (subtract ? sign : 0) && ((a ^ value) & sign))
         cpu->flags |= FLAG_OF;
     return value;
+}
+
+static uint8_t add_sub_byte(awb_cpu *cpu, uint8_t a, uint8_t b, bool subtract)
+{
+    return (uint8_t)add_sub(cpu, a, b, 0x80, subtract, 0);
+}
+
+static void alu_signed_immediate(awb_machine *m, operand op)
+{
+    awb_cpu *cpu = &m->cpu;
+    uint16_t rhs = fetch_byte(m);
+    if (rhs & 0x80) rhs |= 0xff00;
+    uint16_t lhs = read_word_operand(m, op);
+    unsigned carry = (cpu->flags & FLAG_CF) != 0;
+    uint16_t result;
+    switch (op.field) {
+    case 0: result = add_sub(cpu, lhs, rhs, 0x8000, false, 0); break;
+    case 2: result = add_sub(cpu, lhs, rhs, 0x8000, false, carry); break;
+    case 3: result = add_sub(cpu, lhs, rhs, 0x8000, true, carry); break;
+    case 5: result = add_sub(cpu, lhs, rhs, 0x8000, true, 0); break;
+    case 7: add_sub(cpu, lhs, rhs, 0x8000, true, 0); return;
+    default:
+        if (op.field == 1) result = lhs | rhs;
+        else if (op.field == 4) result = lhs & rhs;
+        else result = lhs ^ rhs;
+        set_logic_flags(cpu, result, 0x8000);
+        break;
+    }
+    write_word_operand(m, op, result);
 }
 
 static unsigned interrupt(awb_machine *m, unsigned pending)
@@ -242,6 +275,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         set_logic_flags(cpu, value, 0x80);
         return 2;
     case 0x0e: push(m, cpu->cs); return 3;
+    case 0x1e: push(m, cpu->ds); return 2;
     case 0x1f: cpu->ds = pop(m); return 3;
     case 0x31: /* XOR r/m16, r16 */
         op = decode(m, segment_override);
@@ -258,6 +292,16 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         byte = fetch_byte(m);
         add_sub_byte(cpu, reg_byte(cpu, 0), byte, true);
         return 2;
+    case 0x60: /* PUSHA saves the original SP in the stack image. */
+        word = r[SP];
+        for (unsigned i = AX; i <= DI; ++i) push(m, i == SP ? word : r[i]);
+        return 9;
+    case 0x61: /* POPA skips the saved SP word. */
+        for (int i = DI; i >= AX; --i) {
+            word = pop(m);
+            if (i != SP) r[i] = word;
+        }
+        return 8;
     case 0x68: word = fetch_word(m); push(m, word); return 3;
     case 0x74: case 0x75:
         byte = fetch_byte(m);
@@ -281,6 +325,11 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         default: return 0;
         }
         return op.mode == 3 ? 2 : 6;
+    case 0x83:
+        op = decode(m, segment_override);
+        alu_signed_immediate(m, op);
+        if (op.mode == 3) return 1;
+        return op.field == 7 ? 2 : 3;
     case 0x89:
         op = decode(m, segment_override);
         write_word_operand(m, op, r[op.field]);
@@ -367,6 +416,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         byte = fetch_byte(m);
         set_logic_flags(cpu, read_byte_operand(m, op) & byte, 0x80);
         return op.mode == 3 ? 2 : 5;
+    case 0xf8: cpu->flags &= (uint16_t)~FLAG_CF; return 4;
     case 0xfa: cpu->flags &= (uint16_t)~FLAG_IF; return 4;
     case 0xfb: cpu->flags |= FLAG_IF; cpu->interrupt_inhibit = true; return 4;
     case 0xfc: cpu->flags &= (uint16_t)~FLAG_DF; return 2;

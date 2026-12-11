@@ -116,7 +116,7 @@ static void check_prefixes(awb_machine *m)
         0xa0, 0x20, 0x00,             /* Segment resets to DS. */
         0x36, 0xf3, 0xa4,             /* REP MOVSB, SS source, ES destination. */
         0xf3, 0x2e, 0xa4,             /* REP and segment prefixes in the other order. */
-        0x36, 0x60,                   /* Fault identifies the opcode past the prefix. */
+        0x36, 0x62,                   /* Fault identifies the opcode past the prefix. */
     };
     program(m, code, sizeof(code));
     m->cpu.es = 0x50;
@@ -134,7 +134,67 @@ static void check_prefixes(awb_machine *m)
     m->cpu.r[CX] = 1;
     assert(awb_cpu_step(m) && m->cpu.ip == 14 && m->ram[0x532] == 0x44);
     assert(!awb_cpu_step(m) && m->execution.instruction_address == 0x10f);
-    assert(m->execution.opcode == 0x60);
+    assert(m->execution.opcode == 0x62);
+}
+
+static void check_stack_registers(awb_machine *m)
+{
+    static const uint8_t code[] = {0x60, 0x61, 0x1e, 0x1f};
+    static const uint16_t initial[] = {
+        0xa101, 0xc202, 0xd303, 0xb404, 0x0040, 0xb505, 0x5606, 0xd707
+    };
+    program(m, code, sizeof(code));
+    memcpy(m->cpu.r, initial, sizeof(initial));
+    m->cpu.flags = 0x0ad7;
+    assert(awb_cpu_step(m) && m->cpu.r[SP] == 0x30);
+    for (unsigned i = 0; i < 8; ++i) {
+        unsigned address = 0x33e - 2 * i;
+        assert(m->ram[address] == (uint8_t)initial[i]);
+        assert(m->ram[address + 1] == (uint8_t)(initial[i] >> 8));
+        if (i != SP) m->cpu.r[i] = 0;
+    }
+    m->ram[0x336] = 0x99; /* POPA must skip the saved SP slot. */
+    assert(awb_cpu_step(m) && !memcmp(m->cpu.r, initial, sizeof(initial)));
+    m->cpu.ds = 0x0520;
+    assert(awb_cpu_step(m) && m->cpu.r[SP] == 0x3e);
+    assert(m->ram[0x33e] == 0x20 && m->ram[0x33f] == 0x05);
+    m->cpu.ds = 0;
+    assert(awb_cpu_step(m) && m->cpu.ds == 0x0520 && m->cpu.r[SP] == 0x40);
+    assert(m->cpu.flags == 0x0ad7);
+}
+
+static void check_signed_immediate_group(awb_machine *m)
+{
+    static const struct {
+        uint16_t input, output, flags;
+        uint8_t imm;
+    } cases[] = {
+        {0x7fff, 0x8000, 0x0a96, 0x01}, /* ADD */
+        {0x1234, 0xffff, 0x0286, 0xff}, /* OR */
+        {0xffff, 0x0000, 0x0257, 0x00}, /* ADC */
+        {0x0000, 0xffff, 0x0297, 0x00}, /* SBB */
+        {0xf0a5, 0xf080, 0x0282, 0x80}, /* AND */
+        {0x8000, 0x7fff, 0x0a16, 0x01}, /* SUB */
+        {0x00ff, 0xff00, 0x0286, 0xff}, /* XOR */
+        {0x0000, 0x0000, 0x0213, 0xff}, /* CMP leaves the operand intact. */
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        uint8_t code[] = {0x83, (uint8_t)(0xc0 | (i << 3)), cases[i].imm};
+        program(m, code, sizeof(code));
+        m->cpu.r[AX] = cases[i].input;
+        m->cpu.flags = 0x0203; /* Carry in for ADC and SBB. */
+        assert(awb_cpu_step(m) && m->cpu.r[AX] == cases[i].output);
+        assert(m->cpu.flags == cases[i].flags && m->cpu.ip == 3);
+    }
+    static const uint8_t memory[] = {0xf8, 0x83, 0x46, 0xfe, 0xff};
+    program(m, memory, sizeof(memory)); /* CLC, then ADD word [BP-2], -1. */
+    m->cpu.r[BP] = 4;
+    m->cpu.flags = 0x0ad7;
+    m->ram[0x302] = 0x00;
+    m->ram[0x303] = 0x01;
+    assert(awb_cpu_step(m) && m->cpu.flags == 0x0ad6);
+    assert(awb_cpu_step(m) && m->cpu.flags == 0x0207);
+    assert(m->ram[0x302] == 0xff && m->ram[0x303] == 0 && m->cpu.ip == 5);
 }
 
 int main(void)
@@ -152,6 +212,8 @@ int main(void)
     check_immediate_mov(machine);
     check_far_call(machine);
     check_prefixes(machine);
+    check_stack_registers(machine);
+    check_signed_immediate_group(machine);
     awb_destroy(machine);
     return 0;
 }
