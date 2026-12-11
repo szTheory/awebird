@@ -48,7 +48,7 @@ def tile(index, row=0):
     return 0x2000 + index * 16 + row * 2
 
 
-def make_rom(portrait):
+def make_rom(portrait, sram=False):
     p = Program()
     p.emit(0xFA)  # cli
     p.ds(0)
@@ -96,6 +96,23 @@ def make_rom(portrait):
 
     for offset in range(0, 16, 2):
         p.store(0x1400 + offset, 0x0000 if offset < 8 else 0xFFFF)
+    if sram:
+        p.store(0x0800 + 5 * 64 + 9 * 2, 11)
+        p.store(0x0800 + 5 * 64 + 10 * 2, 12)
+        # Write and read an independent console EEPROM word at byte offset 6.
+        p.ax(0x0130)
+        p.emit(0xE7, 0xBC)
+        p.out(0xBE, 0x40)
+        p.ax(0x0080)
+        p.emit(0xE7, 0xBA)
+        p.ax(0x0143)
+        p.emit(0xE7, 0xBC)
+        p.out(0xBE, 0x20)
+        p.ax(0x0183)
+        p.emit(0xE7, 0xBC)
+        p.out(0xBE, 0x10)
+        p.emit(0xE5, 0xBA)
+        p.word(0xA2, tile(12))
     p.out(0x91, 8)
     p.out(0x90, 1)
 
@@ -116,6 +133,22 @@ def make_rom(portrait):
     p.capture_port(0xB5, tile(5), 0x0F)
     p.out(0xB5, 0x10)
     p.capture_port(0xB5, tile(6), 0x0F)
+    if sram:
+        p.out(0xB5, 0x40)
+        p.emit(0xE4, 0xB5, 0xA8, 0x04)  # A pressed?
+        skip_write = len(p.code) + 1
+        p.emit(0x74, 0)
+        p.ds(0x1000)
+        p.store(6, 0x005A)
+        p.emit(0xB0, 0xA5)
+        p.word(0xA2, 0x1FFF)
+        p.code[skip_write] = len(p.code) - (skip_write + 1)
+        p.ds(0x1000)
+        p.word(0xA0, 0x2006)  # Read through the 8 KiB SRAM mirror.
+        p.emit(0x50)
+        p.ds(0)
+        p.emit(0x58)
+        p.word(0xA2, tile(11))
     p.out(0xB6, 0x10)
     p.emit(0x58, 0xCF)
 
@@ -129,11 +162,12 @@ def make_rom(portrait):
 
     rom = bytearray(ROM_SIZE)
     rom[0xFFFF] = 0x81
-    rom[0x10000:0x10008] = b"AWBDIAG1"
+    rom[0x10000:0x10008] = b"AWBSRAM1" if sram else b"AWBDIAG1"
     start = 0x10000 + PROGRAM_OFFSET
     rom[start:start + len(p.code)] = p.code
-    # Far jump, original hardware, 128 KiB, no SRAM, 16-bit ROM bus, Bandai 2001.
+    # Far jump, original hardware, 128 KiB, selected save type, 16-bit ROM, Bandai 2001.
     struct.pack_into("<BHH", rom, ROM_SIZE - 16, 0xEA, PROGRAM_OFFSET, PROGRAM_SEGMENT)
+    rom[-5] = int(sram)
     rom[-4] = 4 | portrait
     struct.pack_into("<H", rom, ROM_SIZE - 2, sum(rom[:-2]) & 0xFFFF)
     return rom
@@ -143,5 +177,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--portrait", action="store_true")
+    parser.add_argument("--sram", action="store_true")
     args = parser.parse_args()
-    args.output.write_bytes(make_rom(args.portrait))
+    args.output.write_bytes(make_rom(args.portrait, args.sram))

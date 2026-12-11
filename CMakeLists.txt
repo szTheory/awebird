@@ -27,11 +27,15 @@ if(BUILD_TESTING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(landscape "${CMAKE_CURRENT_BINARY_DIR}/awebird-landscape.ws")
   set(portrait "${CMAKE_CURRENT_BINARY_DIR}/awebird-portrait.ws")
-  add_custom_command(OUTPUT "${landscape}" "${portrait}"
+  set(sram_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-sram.ws")
+  set(sram_other "${CMAKE_CURRENT_BINARY_DIR}/awebird-sram-portrait.ws")
+  add_custom_command(OUTPUT "${landscape}" "${portrait}" "${sram_cart}" "${sram_other}"
     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${landscape}"
     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${portrait}" --portrait
+    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${sram_cart}" --sram
+    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${sram_other}" --sram --portrait
     DEPENDS tools/generate-diagnostic.py VERBATIM)
-  add_custom_target(diagnostic_cartridges ALL DEPENDS "${landscape}" "${portrait}")
+  add_custom_target(diagnostic_cartridges ALL DEPENDS "${landscape}" "${portrait}" "${sram_cart}" "${sram_other}")
 
   add_executable(awebird-diagnostic tests/diagnostic.c)
   target_link_libraries(awebird-diagnostic PRIVATE awebird)
@@ -44,6 +48,29 @@ if(BUILD_TESTING)
   add_dependencies(awebird-firmware-overlay diagnostic_cartridges)
   awb_warnings(awebird-firmware-overlay)
   add_test(NAME generated_firmware_overlay COMMAND awebird-firmware-overlay "${landscape}")
+
+  add_executable(awebird-sram-session tools/sram-session.c)
+  target_link_libraries(awebird-sram-session PRIVATE awebird)
+  add_dependencies(awebird-sram-session diagnostic_cartridges)
+  awb_warnings(awebird-sram-session)
+
+  add_executable(awebird-open-firmware tests/open-firmware.c)
+  target_link_libraries(awebird-open-firmware PRIVATE awebird)
+  add_dependencies(awebird-open-firmware diagnostic_cartridges)
+  awb_warnings(awebird-open-firmware)
+  set(AWB_METIS_FIRMWARE "" CACHE FILEPATH "Stock pinned Metis ASWAN 4 KiB firmware")
+  if(AWB_METIS_FIRMWARE)
+    file(SHA256 "${AWB_METIS_FIRMWARE}" metis_sha256)
+    if(NOT metis_sha256 STREQUAL "7a091071403e97679c8a274441403194f666c9829e95f0e7940220d1f518ad45")
+      message(FATAL_ERROR "AWB_METIS_FIRMWARE must contain the pinned stock Metis ASWAN build")
+    endif()
+    add_test(NAME metis_boot COMMAND awebird-open-firmware "${AWB_METIS_FIRMWARE}" "${landscape}")
+    if(UNIX)
+      add_test(NAME sram_restart COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/sram-restart.py"
+        "$<TARGET_FILE:awebird-sram-session>" "${AWB_METIS_FIRMWARE}" "${sram_cart}" "${sram_other}"
+        "${PROJECT_SOURCE_DIR}/tools/sram-save.py")
+    endif()
+  endif()
 
   awb_machine_library(awebird_wrong_line)
   target_compile_definitions(awebird_wrong_line PRIVATE AWB_TEST_DELAY_LINE_IRQ)

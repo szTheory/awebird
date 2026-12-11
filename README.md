@@ -27,7 +27,7 @@ The diagnostic uses a fixed 224 × 144 raster and 636 stereo sample frames at
 (4000/53 Hz). The CPU implements the diagnostic's instruction subset and
 reports the failing opcode and address when it encounters an unsupported
 instruction. Hardware qualification is scoped to the observed guest behavior.
-Firmware, retail cartridges, save media and host presentation require later
+Retail cartridges, Bandai firmware and host presentation require later
 qualification. [WonderSwan timing](https://ws.nesdev.org/wiki/Timing),
 [interrupts](https://ws.nesdev.org/wiki/Interrupts), [mapper](https://ws.nesdev.org/wiki/Mapper).
 
@@ -68,3 +68,39 @@ load result has one content span and carries no orientation metadata, so a
 host that presents rotated content must read the validated cartridge hint
 and apply its own rotation and input policy. This profile exposes no firmware,
 persistent media or snapshots.
+
+## Boot open firmware and test SRAM
+
+[Metis IPL](https://github.com/asiekierka/metis-ipl) is a CC0 replacement
+firmware. Build its stock 4 KiB monochrome target with NASM and point AweBird's
+test configuration at the result.
+
+```sh
+git clone https://github.com/asiekierka/metis-ipl.git metis
+git -C metis checkout --detach 2eb5a7c1d25d903e529236b463d48c3a4c761d97
+make -C metis ipl_aswan.bin
+cmake -S . -B build -DAWB_METIS_FIRMWARE="$PWD/metis/ipl_aswan.bin"
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The boot test observes executed firmware, one-way lockout, cartridge entry
+and a working guest raster and tone. The SRAM test runs the authored Bandai
+2001 cartridge in separate processes on macOS and Linux. The guest writes
+8 KiB cartridge media through the mapper and reads the stored marker on
+relaunch. A separate console EEPROM word stays out of the cartridge backing.
+
+To repeat the save test with a backing you keep, choose a new file path and
+run both commands from the AweBird checkout. The write session sends an A
+press to the diagnostic cartridge. The read session reports what the
+restarted guest sees without writing the backing.
+
+```sh
+python3 tools/sram-save.py build/awebird-sram-session metis/ipl_aswan.bin build/awebird-sram.ws /path/to/progress.awb write
+python3 tools/sram-save.py build/awebird-sram-session metis/ipl_aswan.bin build/awebird-sram.ws /path/to/progress.awb read
+```
+
+The backing records the cartridge SHA-256, media kind, extent and payload
+SHA-256. The host uses a sibling lock file to serialize these sessions and
+replaces a valid save only after staging the whole write. This route
+qualifies orderly restart for the authored cartridge.

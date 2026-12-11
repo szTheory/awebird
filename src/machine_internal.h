@@ -5,10 +5,14 @@
 
 enum { MONO_RAM_BYTES = 0x4000, LINE_CLOCKS = 256, FRAME_LINES = 159 };
 enum { FIRMWARE_BASE = 0xff000, RESET_ADDRESS = 0xffff0, FIRMWARE_LOCKOUT = 1 };
+enum { EEPROM_WORDS = 64 };
 enum { IRQ_LINE_MATCH = 0x10, IRQ_VBLANK = 0x40 };
 
+enum { AX, CX, DX, BX, SP, BP, SI, DI };
+
 typedef struct {
-    uint16_t ax, sp, cs, ds, ss, ip, flags;
+    uint16_t r[8];
+    uint16_t cs, ds, es, ss, ip, flags;
     bool halted;
     bool interrupt_inhibit;
 } awb_cpu;
@@ -17,6 +21,10 @@ struct awb_machine {
     awb_allocator allocator;
     uint8_t rom[AWB_ROM_BYTES];
     uint8_t firmware[AWB_FIRMWARE_BYTES];
+    uint8_t sram[AWB_SRAM_BYTES];
+    uint16_t eeprom[EEPROM_WORDS];
+    uint16_t eeprom_read;
+    bool eeprom_write_enable, eeprom_protected, eeprom_read_done, has_sram;
     uint8_t ram[MONO_RAM_BYTES];
     uint8_t ports[256];
     uint8_t sprite_table[512];

@@ -14,6 +14,7 @@
 #define AWB_AUDIO_CHANNELS 2u
 #define AWB_ROM_BYTES 131072u
 #define AWB_FIRMWARE_BYTES 4096u
+#define AWB_SRAM_BYTES 8192u
 
 /* Each direction group has its own four physical positions, 1 through 4. */
 enum awb_button {
@@ -27,7 +28,7 @@ typedef enum {
     AWB_OK, AWB_INVALID_ARGUMENT, AWB_TRUNCATED_FOOTER, AWB_INVALID_ROM_SIZE,
     AWB_INVALID_FOOTER, AWB_UNSUPPORTED_HARDWARE, AWB_UNSUPPORTED_MAPPER,
     AWB_UNSUPPORTED_SAVE, AWB_UNSUPPORTED_CARTRIDGE, AWB_NOT_LOADED,
-    AWB_UNSUPPORTED_OPCODE, AWB_MISSING_FIRMWARE, AWB_INVALID_FIRMWARE
+    AWB_UNSUPPORTED_OPCODE, AWB_MISSING_FIRMWARE, AWB_INVALID_FIRMWARE, AWB_INVALID_SRAM_SIZE
 } awb_status;
 
 typedef struct awb_machine awb_machine;
@@ -66,6 +67,11 @@ awb_status awb_load_diagnostic(awb_machine *machine, const void *rom, size_t siz
  * image from the reset vector. A successful load owns both byte spans. */
 awb_status awb_load_with_firmware(awb_machine *machine, const void *rom, size_t rom_size,
                                  const void *firmware, size_t firmware_size);
+/* The cold-boot route accepts the authored battery-backed cartridge.
+ * The host must validate the backing file identity before importing its bytes. */
+size_t awb_sram_size(const awb_machine *machine);
+awb_status awb_import_sram(awb_machine *machine, const void *bytes, size_t size);
+awb_status awb_copy_sram(const awb_machine *machine, void *bytes, size_t size);
 awb_boot awb_get_boot(const awb_machine *machine);
 bool awb_is_portrait(const awb_machine *machine);
 /* Output remains owned by the machine until the next load, run or destroy. */

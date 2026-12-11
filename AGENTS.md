@@ -13,6 +13,10 @@ AweBird is a portable-C emulator project for the Bandai WonderSwan.
   success, failure and boundary behavior. Use deterministic properties,
   meaningful mutation checks and independent references where they reveal bugs.
   Minimize discoveries into ordinary regression tests.
+- Use generated cartridges and license-verified open homebrew or replacement
+  firmware for routine development and automated testing. The maintainer uses
+  their own games and firmware for owner-local Steam Deck acceptance. Ask for
+  owner evidence only when a check requires those exact inputs or that device.
 - Keep owner data, firmware, game files and raw playtest logs in `.local/` or
   outside the checkout. Commit only deliberately publishable, rights-cleared
   materials. Read [maintainer workflow](docs/maintainer-workflow.md) before
