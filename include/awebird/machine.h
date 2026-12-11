@@ -13,6 +13,7 @@
 #define AWB_AUDIO_FRAMES 636u
 #define AWB_AUDIO_CHANNELS 2u
 #define AWB_ROM_BYTES 131072u
+#define AWB_MAX_ROM_BYTES (16u * 1024u * 1024u)
 #define AWB_FIRMWARE_BYTES 4096u
 #define AWB_SRAM_BYTES 8192u
 
@@ -28,7 +29,8 @@ typedef enum {
     AWB_OK, AWB_INVALID_ARGUMENT, AWB_TRUNCATED_FOOTER, AWB_INVALID_ROM_SIZE,
     AWB_INVALID_FOOTER, AWB_UNSUPPORTED_HARDWARE, AWB_UNSUPPORTED_MAPPER,
     AWB_UNSUPPORTED_SAVE, AWB_UNSUPPORTED_CARTRIDGE, AWB_NOT_LOADED,
-    AWB_UNSUPPORTED_OPCODE, AWB_MISSING_FIRMWARE, AWB_INVALID_FIRMWARE, AWB_INVALID_SRAM_SIZE
+    AWB_UNSUPPORTED_OPCODE, AWB_MISSING_FIRMWARE, AWB_INVALID_FIRMWARE, AWB_INVALID_SRAM_SIZE,
+    AWB_RESOURCE_EXHAUSTED
 } awb_status;
 
 typedef struct awb_machine awb_machine;
@@ -63,8 +65,9 @@ void awb_destroy(awb_machine *machine);
 /* The diagnostic starts at the cartridge entry. Successful load copies the ROM.
  * A failed load leaves the current machine intact. */
 awb_status awb_load_diagnostic(awb_machine *machine, const void *rom, size_t size);
-/* Start the same diagnostic through an owner-supplied original-size firmware
- * image from the reset vector. A successful load owns both byte spans. */
+/* Start an original-model cartridge through supplied 4 KiB firmware. The
+ * loader accepts standard Bandai 2001 power-of-two ROMs through 16 MiB, with
+ * no save or 8 KiB SRAM. A successful load owns both byte spans. */
 awb_status awb_load_with_firmware(awb_machine *machine, const void *rom, size_t rom_size,
                                  const void *firmware, size_t firmware_size);
 /* The cold-boot route accepts the authored battery-backed cartridge.

@@ -104,3 +104,11 @@ The backing records the cartridge SHA-256, media kind, extent and payload
 SHA-256. The host uses a sibling lock file to serialize these sessions and
 replaces a valid save only after staging the whole write. This route
 qualifies orderly restart for the authored cartridge.
+
+## Experimental libretro core
+
+Configure with `-DAWB_ENABLE_LIBRETRO=ON` to build the Linux or macOS
+libretro core against a pinned API header. When Metis is configured, CTest's
+frontend harness also checks SRAM across fresh processes. See the
+[Deck development setup](docs/deck-development.md) for RetroArch, ES-DE
+and the open homebrew smoke checks.

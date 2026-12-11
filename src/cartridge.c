@@ -2,37 +2,55 @@
 
 #include <string.h>
 
+static bool valid_rom_extent(size_t size, uint8_t code, bool cold_boot)
+{
+    if (!cold_boot) return size == AWB_ROM_BYTES && code == 0;
+    static const unsigned bank_counts[] = {2, 4, 8, 16, 32, 0, 64, 0, 128, 256};
+    return code < sizeof(bank_counts) / sizeof(bank_counts[0]) && bank_counts[code] != 0 &&
+           size == ((size_t)bank_counts[code] << 16);
+}
+
 static awb_status load_cart(awb_machine *m, const void *data, size_t size, bool firmware)
 {
     if (!m || !data) return AWB_INVALID_ARGUMENT;
     if (size < 16) return AWB_TRUNCATED_FOOTER;
+    if (size > AWB_MAX_ROM_BYTES) return AWB_INVALID_ROM_SIZE;
     const uint8_t *rom = data;
     const uint8_t *footer = rom + size - 16;
-    if (size != AWB_ROM_BYTES || footer[10] != 0) return AWB_INVALID_ROM_SIZE;
+    if (!valid_rom_extent(size, footer[10], firmware)) return AWB_INVALID_ROM_SIZE;
     if (footer[7] != 0) return AWB_UNSUPPORTED_HARDWARE;
     if (footer[13] != 0) return AWB_UNSUPPORTED_MAPPER;
     bool has_sram = footer[11] == 1;
     if (footer[11] && !(firmware && has_sram)) return AWB_UNSUPPORTED_SAVE;
-    if ((footer[12] & 0xf8) != 0 || footer[0] != 0xea || (footer[5] & 15u)) return AWB_INVALID_FOOTER;
+    if ((footer[12] & 0xf2) != 0 || footer[0] != 0xea || (footer[5] & 15u)) return AWB_INVALID_FOOTER;
     uint16_t sum = 0;
     for (size_t i = 0; i < size - 2; ++i) sum = (uint16_t)(sum + rom[i]);
     if (sum != (uint16_t)(footer[14] | (footer[15] << 8))) return AWB_INVALID_FOOTER;
-    const char *signature = has_sram ? "AWBSRAM1" : "AWBDIAG1";
-    if (memcmp(rom + 0x10000, signature, 8) != 0) return AWB_UNSUPPORTED_CARTRIDGE;
+    if (!firmware && memcmp(rom + 0x10000, "AWBDIAG1", 8) != 0)
+        return AWB_UNSUPPORTED_CARTRIDGE;
 
     awb_allocator allocator = m->allocator;
+    uint8_t *large_rom = NULL;
+    if (size > sizeof(m->rom)) {
+        large_rom = allocator.allocate(allocator.context, size);
+        if (!large_rom) return AWB_RESOURCE_EXHAUSTED;
+        memcpy(large_rom, rom, size);
+    }
+    if (m->large_rom) allocator.deallocate(allocator.context, m->large_rom);
     uint16_t console[EEPROM_WORDS];
     memcpy(console, m->eeprom, sizeof(console));
     memset(m, 0, sizeof(*m));
     memcpy(m->eeprom, console, sizeof(console));
     m->allocator = allocator;
-    memcpy(m->rom, rom, size);
+    m->large_rom = large_rom;
+    m->rom_mask = size - 1;
+    if (!large_rom) memcpy(m->rom, rom, size);
     m->loaded = true;
     m->has_sram = has_sram;
     m->portrait = (footer[12] & 1) != 0;
     m->cpu.cs = 0xffff;
     m->cpu.flags = 2;
-    m->ports[0xa0] = 0x85;
+    m->ports[0xa0] = (uint8_t)(0x81 | (footer[12] & 0x0c));
     m->ports[0xc0] = 0x0f;
     m->ports[0xc2] = 0xff;
     m->ports[0xc3] = 0xff;
@@ -95,7 +113,7 @@ const char *awb_status_string(awb_status status)
     case AWB_OK: return "success";
     case AWB_INVALID_ARGUMENT: return "invalid argument";
     case AWB_TRUNCATED_FOOTER: return "cartridge footer needs sixteen bytes";
-    case AWB_INVALID_ROM_SIZE: return "diagnostic profile requires the 128 KiB ROM size code and extent";
+    case AWB_INVALID_ROM_SIZE: return "unsupported ROM extent or cartridge size code for the selected boot route";
     case AWB_INVALID_FOOTER: return "invalid cartridge footer flags, entry opcode or checksum";
     case AWB_UNSUPPORTED_HARDWARE: return "diagnostic profile requires original monochrome hardware";
     case AWB_UNSUPPORTED_MAPPER: return "diagnostic profile requires the standard Bandai 2001 mapper";
@@ -105,6 +123,7 @@ const char *awb_status_string(awb_status status)
     case AWB_MISSING_FIRMWARE: return "supply an authorized original WonderSwan firmware image";
     case AWB_INVALID_FIRMWARE: return "original WonderSwan firmware must be a nonblank 4 KiB image";
     case AWB_INVALID_SRAM_SIZE: return "Bandai 2001 cartridge SRAM requires exactly 8192 bytes";
+    case AWB_RESOURCE_EXHAUSTED: return "could not allocate cartridge ROM storage";
     case AWB_UNSUPPORTED_OPCODE: return "unsupported V30MZ instruction";
     }
     return "unknown machine status";

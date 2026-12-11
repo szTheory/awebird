@@ -32,7 +32,9 @@ awb_machine *awb_create(const awb_allocator *allocator)
 
 void awb_destroy(awb_machine *m)
 {
-    if (m) m->allocator.deallocate(m->allocator.context, m);
+    if (!m) return;
+    if (m->large_rom) m->allocator.deallocate(m->allocator.context, m->large_rom);
+    m->allocator.deallocate(m->allocator.context, m);
 }
 
 bool awb_is_portrait(const awb_machine *m)

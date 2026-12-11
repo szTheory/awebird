@@ -36,6 +36,6 @@ jobs:
           git -C "$metis" checkout --quiet --detach FETCH_HEAD
           make -C "$metis" ipl_aswan.bin
           echo "METIS_FIRMWARE=$metis/ipl_aswan.bin" >> "$GITHUB_ENV"
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBFUTURO=ON -DAWB_METIS_FIRMWARE="$METIS_FIRMWARE"
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBFUTURO=ON -DAWB_ENABLE_LIBRETRO=ON -DAWB_METIS_FIRMWARE="$METIS_FIRMWARE"
       - run: cmake --build build --parallel 2
       - run: ctest --test-dir build --output-on-failure

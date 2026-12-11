@@ -6,14 +6,15 @@ uint8_t awb_read(const awb_machine *m, uint32_t address)
     if (address >= FIRMWARE_BASE && m->boot.firmware_supplied && !m->boot.firmware_locked)
         return m->firmware[address - FIRMWARE_BASE];
     unsigned segment = address >> 16;
+    const uint8_t *rom = m->large_rom ? m->large_rom : m->rom;
     switch (segment) {
     case 0: return address < sizeof(m->ram) ? m->ram[address] : 0xff;
     case 1: return m->has_sram ? m->sram[address & (AWB_SRAM_BYTES - 1)] : 0xff;
     case 2: case 3:
-        return m->rom[((unsigned)(m->ports[0xc2 + segment - 2] & 1) << 16) |
-                      (address & 0xffff)];
+        return rom[(((uint32_t)m->ports[0xc2 + segment - 2] << 16) |
+                    (address & 0xffff)) & m->rom_mask];
     default:
-        return m->rom[(address | ((uint32_t)m->ports[0xc0] << 20)) & (AWB_ROM_BYTES - 1)];
+        return rom[(address | ((uint32_t)m->ports[0xc0] << 20)) & m->rom_mask];
     }
 }
 

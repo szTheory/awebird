@@ -20,6 +20,8 @@ typedef struct {
 struct awb_machine {
     awb_allocator allocator;
     uint8_t rom[AWB_ROM_BYTES];
+    uint8_t *large_rom;
+    size_t rom_mask;
     uint8_t firmware[AWB_FIRMWARE_BYTES];
     uint8_t sram[AWB_SRAM_BYTES];
     uint16_t eeprom[EEPROM_WORDS];

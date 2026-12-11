@@ -1,0 +1,324 @@
+#include <libretro.h>
+
+#include <awebird/machine.h>
+
+#include "backing.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static retro_environment_t environment;
+static retro_video_refresh_t video;
+static retro_audio_sample_t audio;
+static retro_audio_sample_batch_t audio_batch;
+static retro_input_poll_t input_poll;
+static retro_input_state_t input_state;
+static retro_log_printf_t logger;
+
+static struct {
+    awb_machine *machine;
+    uint8_t *rom;
+    size_t rom_size;
+    uint8_t firmware[AWB_FIRMWARE_BYTES];
+    awb_backing backing;
+    bool cold_boot, faulted, portrait, software_rotation, geometry_ready;
+} session = {.backing = {.lock = -1}};
+
+static bool controller_enabled = true;
+static uint32_t pixels[AWB_WIDTH * AWB_HEIGHT];
+
+typedef struct { unsigned id; uint32_t button; } input_mapping;
+static const input_mapping mapping[] = {
+    {RETRO_DEVICE_ID_JOYPAD_UP, AWB_X1}, {RETRO_DEVICE_ID_JOYPAD_RIGHT, AWB_X2},
+    {RETRO_DEVICE_ID_JOYPAD_DOWN, AWB_X3}, {RETRO_DEVICE_ID_JOYPAD_LEFT, AWB_X4},
+    {RETRO_DEVICE_ID_JOYPAD_X, AWB_Y1}, {RETRO_DEVICE_ID_JOYPAD_A, AWB_Y2},
+    {RETRO_DEVICE_ID_JOYPAD_B, AWB_Y3}, {RETRO_DEVICE_ID_JOYPAD_Y, AWB_Y4},
+    {RETRO_DEVICE_ID_JOYPAD_START, AWB_START},
+    {RETRO_DEVICE_ID_JOYPAD_R, AWB_A}, {RETRO_DEVICE_ID_JOYPAD_L, AWB_B},
+};
+
+static void report(const char *message)
+{
+    if (logger) logger(RETRO_LOG_ERROR, "[AweBird] %s\n", message);
+    else fprintf(stderr, "[AweBird] %s\n", message);
+    struct retro_message notification = {message, 180};
+    if (environment) environment(RETRO_ENVIRONMENT_SET_MESSAGE, &notification);
+}
+
+static const char *option(const char *key)
+{
+    struct retro_variable input = {key, NULL};
+    return environment && environment(RETRO_ENVIRONMENT_GET_VARIABLE, &input) ? input.value : NULL;
+}
+
+static struct retro_game_geometry geometry(void)
+{
+    return (struct retro_game_geometry){
+        .base_width = session.software_rotation ? AWB_HEIGHT : AWB_WIDTH,
+        .base_height = session.software_rotation ? AWB_WIDTH : AWB_HEIGHT,
+        .max_width = AWB_WIDTH, .max_height = AWB_WIDTH,
+        .aspect_ratio = session.software_rotation ? (float)AWB_HEIGHT / AWB_WIDTH :
+                                                   (float)AWB_WIDTH / AWB_HEIGHT,
+    };
+}
+
+static void update_orientation(void)
+{
+    const char *value = option("awebird_orientation");
+    bool portrait = awb_is_portrait(session.machine);
+    if (value && strcmp(value, "landscape") == 0) portrait = false;
+    if (value && strcmp(value, "portrait") == 0) portrait = true;
+    if (session.geometry_ready && portrait == session.portrait) return;
+    unsigned rotation = portrait ? 1 : 0;
+    bool had_rotation = session.geometry_ready && session.portrait && !session.software_rotation;
+    bool accepted = environment(RETRO_ENVIRONMENT_SET_ROTATION, &rotation);
+    if (!accepted && !portrait && had_rotation) {
+        report("Frontend could not restore landscape rotation");
+        return;
+    }
+    session.portrait = portrait;
+    session.software_rotation = portrait && !accepted;
+    session.geometry_ready = true;
+    struct retro_game_geometry changed = geometry();
+    environment(RETRO_ENVIRONMENT_SET_GEOMETRY, &changed);
+}
+
+static bool read_firmware(uint8_t bytes[AWB_FIRMWARE_BYTES])
+{
+    const char *directory = NULL;
+    if (!environment(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &directory) || !directory || !*directory)
+        return false;
+    static const char name[] = "/awebird-aswan.bin";
+    size_t length = strlen(directory);
+    if (length > SIZE_MAX - sizeof(name)) return false;
+    char *path = malloc(length + sizeof(name));
+    if (!path) return false;
+    memcpy(path, directory, length);
+    memcpy(path + length, name, sizeof(name));
+    FILE *file = fopen(path, "rb");
+    free(path);
+    if (!file) return false;
+    bool valid = fread(bytes, 1, AWB_FIRMWARE_BYTES, file) == AWB_FIRMWARE_BYTES &&
+                 fgetc(file) == EOF && !ferror(file);
+    return fclose(file) == 0 && valid;
+}
+
+static awb_status load_machine(awb_machine *machine, const uint8_t *rom, size_t size)
+{
+    if (session.cold_boot)
+        return awb_load_with_firmware(machine, rom, size,
+                                      session.firmware, sizeof(session.firmware));
+    return awb_load_diagnostic(machine, rom, size);
+}
+
+void retro_set_environment(retro_environment_t cb)
+{
+    environment = cb;
+    if (!cb) return;
+    static const struct retro_variable options[] = {
+        {"awebird_boot", "Boot path (restart required); firmware|direct"},
+        {"awebird_orientation", "Display orientation; auto|landscape|portrait"},
+        {NULL, NULL}
+    };
+    cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)options);
+}
+
+void retro_set_video_refresh(retro_video_refresh_t cb) { video = cb; }
+void retro_set_audio_sample(retro_audio_sample_t cb) { audio = cb; }
+void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch = cb; }
+void retro_set_input_poll(retro_input_poll_t cb) { input_poll = cb; }
+void retro_set_input_state(retro_input_state_t cb) { input_state = cb; }
+
+void retro_init(void)
+{
+    struct retro_log_callback callback = {0};
+    if (environment && environment(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &callback))
+        logger = callback.log;
+}
+
+void retro_set_controller_port_device(unsigned port, unsigned device)
+{
+    if (!port) controller_enabled = (device & RETRO_DEVICE_MASK) == RETRO_DEVICE_JOYPAD;
+}
+
+void retro_get_system_info(struct retro_system_info *info)
+{
+    *info = (struct retro_system_info){
+        .library_name = "AweBird", .library_version = "0.1.0-dev", .valid_extensions = "ws",
+        .need_fullpath = false, .block_extract = false,
+    };
+}
+
+void retro_get_system_av_info(struct retro_system_av_info *info)
+{
+    *info = (struct retro_system_av_info){
+        .geometry = geometry(),
+        .timing = {.fps = (double)AWB_CLOCK_HZ / AWB_FRAME_CLOCKS, .sample_rate = AWB_AUDIO_HZ}
+    };
+}
+
+bool retro_load_game(const struct retro_game_info *game)
+{
+    if (!environment || !game || !game->data || session.machine) return false;
+    if (game->size < 16 || game->size > AWB_MAX_ROM_BYTES) {
+        report("Unsupported cartridge size for original WonderSwan");
+        return false;
+    }
+    enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
+    if (!environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+        report("The frontend did not accept XRGB8888 video");
+        return false;
+    }
+    const char *boot = option("awebird_boot");
+    session.cold_boot = !boot || strcmp(boot, "direct") != 0;
+    if (session.cold_boot && !read_firmware(session.firmware)) {
+        report("Place the 4 KiB awebird-aswan.bin firmware in the frontend system directory");
+        return false;
+    }
+
+    awb_machine *candidate = awb_create(NULL);
+    uint8_t *rom = malloc(game->size);
+    const char *error = NULL;
+    if (!candidate || !rom) {
+        error = "Could not allocate emulator state";
+    } else {
+        memcpy(rom, game->data, game->size);
+        awb_status status = load_machine(candidate, rom, game->size);
+        if (status != AWB_OK) error = awb_status_string(status);
+    }
+    awb_backing backing = {.lock = -1};
+    if (!error && awb_sram_size(candidate)) {
+        const char *directory = NULL;
+        environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &directory);
+        error = awb_backing_open(&backing, candidate, directory, rom, game->size);
+    }
+    if (error) {
+        report(error);
+        free(rom);
+        awb_destroy(candidate);
+        awb_backing_close(&backing);
+        return false;
+    }
+    session.rom = rom;
+    session.rom_size = game->size;
+    session.machine = candidate;
+    session.backing = backing;
+    session.faulted = false;
+    session.geometry_ready = false;
+    update_orientation();
+    return true;
+}
+
+void retro_unload_game(void)
+{
+    if (!session.machine) return;
+    const char *error = session.faulted ? NULL : awb_backing_save(&session.backing, session.machine);
+    if (error) report(error);
+    awb_backing_close(&session.backing);
+    awb_destroy(session.machine);
+    free(session.rom);
+    session.machine = NULL;
+    session.rom = NULL;
+    session.geometry_ready = false;
+    session.software_rotation = false;
+    session.portrait = false;
+    if (environment) {
+        unsigned zero = 0;
+        environment(RETRO_ENVIRONMENT_SET_ROTATION, &zero);
+    }
+}
+
+void retro_deinit(void)
+{
+    retro_unload_game();
+    logger = NULL;
+    controller_enabled = true;
+}
+
+void retro_reset(void)
+{
+    if (!session.machine) return;
+    uint8_t sram[AWB_SRAM_BYTES];
+    bool has_sram = awb_sram_size(session.machine) != 0;
+    if (has_sram && awb_copy_sram(session.machine, sram, sizeof(sram)) != AWB_OK) {
+        report("Could not preserve SRAM on reset");
+        return;
+    }
+    awb_status status = load_machine(session.machine, session.rom, session.rom_size);
+    if (status == AWB_OK && has_sram) status = awb_import_sram(session.machine, sram, sizeof(sram));
+    if (status != AWB_OK) report(awb_status_string(status));
+    session.faulted = status != AWB_OK;
+}
+
+static uint32_t sample_buttons(void)
+{
+    if (input_poll) input_poll();
+    if (!controller_enabled || !input_state) return 0;
+    uint32_t buttons = 0;
+    for (unsigned i = 0; i < sizeof(mapping) / sizeof(mapping[0]); ++i) {
+        if (input_state(0, RETRO_DEVICE_JOYPAD, 0, mapping[i].id)) buttons |= mapping[i].button;
+    }
+    return buttons;
+}
+
+static void publish_video(const awb_frame *frame)
+{
+    if (!video) return;
+    if (session.software_rotation) {
+        for (unsigned y = 0; y < AWB_HEIGHT; ++y) {
+            for (unsigned x = 0; x < AWB_WIDTH; ++x) {
+                uint32_t gray = frame->pixels[y * AWB_WIDTH + x];
+                pixels[(AWB_WIDTH - 1 - x) * AWB_HEIGHT + y] = gray * UINT32_C(0x010101);
+            }
+        }
+        video(pixels, AWB_HEIGHT, AWB_WIDTH, AWB_HEIGHT * sizeof(*pixels));
+        return;
+    }
+    for (size_t i = 0; i < AWB_WIDTH * AWB_HEIGHT; ++i)
+        pixels[i] = frame->pixels[i] * UINT32_C(0x010101);
+    video(pixels, AWB_WIDTH, AWB_HEIGHT, AWB_WIDTH * sizeof(*pixels));
+}
+
+void retro_run(void)
+{
+    if (!session.machine || session.faulted) return;
+    bool changed = false;
+    if (environment(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed) update_orientation();
+    const awb_frame *frame;
+    awb_status status = awb_run_frame(session.machine, sample_buttons(), &frame);
+    if (status != AWB_OK) {
+        awb_execution execution = awb_get_execution(session.machine);
+        char detail[160];
+        snprintf(detail, sizeof(detail), "%s at %05x (opcode %02x, guest clock %llu)",
+                 awb_status_string(status), (unsigned)execution.instruction_address,
+                 (unsigned)execution.opcode, (unsigned long long)execution.clocks);
+        report(detail);
+        session.faulted = true;
+        return;
+    }
+    publish_video(frame);
+    if (audio_batch) audio_batch(frame->audio, AWB_AUDIO_FRAMES);
+    else if (audio) {
+        for (unsigned i = 0; i < AWB_AUDIO_FRAMES; ++i)
+            audio(frame->audio[2 * i], frame->audio[2 * i + 1]);
+    }
+}
+
+unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
+size_t retro_serialize_size(void) { return 0; }
+bool retro_serialize(void *data, size_t size) { (void)data; (void)size; return false; }
+bool retro_unserialize(const void *data, size_t size) { (void)data; (void)size; return false; }
+void retro_cheat_reset(void) {}
+void retro_cheat_set(unsigned index, bool enabled, const char *code)
+{
+    (void)index; (void)enabled; (void)code;
+}
+bool retro_load_game_special(unsigned type, const struct retro_game_info *data, size_t count)
+{
+    (void)type; (void)data; (void)count;
+    return false;
+}
+void *retro_get_memory_data(unsigned id) { (void)id; return NULL; }
+size_t retro_get_memory_size(unsigned id) { (void)id; return 0; }

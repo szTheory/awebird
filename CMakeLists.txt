@@ -87,3 +87,11 @@ option(AWB_ENABLE_LIBFUTURO "Build the pinned libfuturo diagnostic profile and p
 if(AWB_ENABLE_LIBFUTURO)
   include(cmake/NativeProfile.cmake)
 endif()
+
+option(AWB_ENABLE_LIBRETRO "Build the experimental macOS/Linux libretro core" OFF)
+if(AWB_ENABLE_LIBRETRO)
+  if(NOT UNIX)
+    message(FATAL_ERROR "The libretro development core currently requires a POSIX host")
+  endif()
+  include(cmake/LibretroCore.cmake)
+endif()
