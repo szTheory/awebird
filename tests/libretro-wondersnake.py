@@ -85,6 +85,7 @@ def capture(core, rom, root, mode, reference):
 
 
 def run(core, rom, sphinx, reference, capture_dir):
+    core = core.resolve()
     cart_sha = digest(rom.read_bytes())
     assert cart_sha == FIXTURE_SHA, "Expected the pinned Wondersnake source build"
     with tempfile.TemporaryDirectory(prefix="awebird-wondersnake-replay-") as temp:
