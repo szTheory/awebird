@@ -43,6 +43,12 @@ if(BUILD_TESTING)
   awb_warnings(awebird-cpu-retail-boot)
   add_test(NAME cpu_retail_boot COMMAND awebird-cpu-retail-boot)
 
+  add_executable(awebird-cpu-vectors tests/cpu-vectors.c)
+  target_include_directories(awebird-cpu-vectors PRIVATE src)
+  target_link_libraries(awebird-cpu-vectors PRIVATE awebird)
+  awb_warnings(awebird-cpu-vectors)
+  add_test(NAME cpu_vectors COMMAND awebird-cpu-vectors)
+
   add_executable(awebird-diagnostic tests/diagnostic.c)
   target_link_libraries(awebird-diagnostic PRIVATE awebird)
   add_dependencies(awebird-diagnostic diagnostic_cartridges)

@@ -285,10 +285,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         r[opcode & 7] = fetch_word(m);
         return 1;
     }
-    if (opcode >= 0x48 && opcode <= 0x4f) { /* DEC r16 */
+    if (opcode >= 0x40 && opcode <= 0x4f) { /* INC/DEC r16 */
         unsigned reg = opcode & 7;
         uint16_t carry = cpu->flags & FLAG_CF;
-        r[reg] = add_sub(cpu, r[reg], 1, 0x8000, true, 0);
+        r[reg] = add_sub(cpu, r[reg], 1, 0x8000, (opcode & 8) != 0, 0);
         cpu->flags = (uint16_t)((cpu->flags & ~FLAG_CF) | carry);
         return 1;
     }
@@ -351,13 +351,21 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         }
         return 8;
     case 0x68: word = fetch_word(m); push(m, word); return 3;
-    case 0x73: case 0x76: /* JNC/JAE and JBE rel8 */
+    case 0x6a: /* PUSH sign-extended immediate byte. */
         byte = fetch_byte(m);
-        if (opcode == 0x73 ? !(cpu->flags & FLAG_CF) : cpu->flags & (FLAG_CF | FLAG_ZF)) {
+        word = (uint16_t)(byte - (byte & 0x80 ? 256 : 0));
+        push(m, word);
+        return 3;
+    case 0x72: case 0x73: case 0x76: case 0x77: { /* Unsigned comparisons, rel8. */
+        uint16_t mask = opcode < 0x76 ? FLAG_CF : FLAG_CF | FLAG_ZF;
+        bool condition = (cpu->flags & mask) != 0;
+        byte = fetch_byte(m);
+        if (condition != ((opcode & 1) != 0)) {
             jump_relative(cpu, byte);
             return 4;
         }
         return 1;
+    }
     case 0x74: case 0x75:
         byte = fetch_byte(m);
         if (((cpu->flags & FLAG_ZF) != 0) == (opcode == 0x74)) {
@@ -385,6 +393,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         alu_signed_immediate(m, op);
         if (op.mode == 3) return 1;
         return op.field == 7 ? 2 : 3;
+    case 0x88:
+        op = decode(m, segment_override);
+        write_byte_operand(m, op, reg_byte(cpu, op.field));
+        return op.mode == 3 ? 2 : 5;
     case 0x89:
         op = decode(m, segment_override);
         write_word_operand(m, op, r[op.field]);

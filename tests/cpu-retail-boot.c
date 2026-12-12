@@ -315,6 +315,32 @@ static void check_dec_register(awb_machine *m)
     assert(awb_cpu_step(m) && m->cpu.r[DI] == 0xffff && m->cpu.flags == 0x0296);
 }
 
+static void check_adjacent_forms(awb_machine *m)
+{
+    static const uint8_t code[] = {
+        0x47,                   /* INC DI preserves carry on wrap. */
+        0x88, 0x66, 0xfe,       /* MOV [BP-2], AH, using SS. */
+        0x6a, 0x80,             /* PUSH -128 */
+        0x6a, 0x7f,             /* PUSH 127 */
+    };
+    program(m, code, sizeof(code));
+    m->cpu.flags = 0x0203;
+    m->cpu.r[DI] = 0xffff;
+    m->cpu.r[AX] = 0x1234;
+    m->cpu.r[SP] = 0x40;
+    m->cpu.r[BP] = 4;
+    m->ram[0x202] = 0x56;
+    m->ram[0x303] = 0x78;
+    assert(awb_cpu_step(m) && m->cpu.r[DI] == 0 && m->cpu.flags == 0x0257);
+    assert(awb_cpu_step(m) && m->ram[0x302] == 0x12 && m->ram[0x303] == 0x78);
+    assert(m->ram[0x202] == 0x56 && m->cpu.r[AX] == 0x1234);
+    assert(awb_cpu_step(m) && m->cpu.r[SP] == 0x3e);
+    assert(m->ram[0x33e] == 0x80 && m->ram[0x33f] == 0xff);
+    assert(awb_cpu_step(m) && m->cpu.r[SP] == 0x3c);
+    assert(m->ram[0x33c] == 0x7f && m->ram[0x33d] == 0);
+    assert(m->cpu.ip == sizeof(code) && m->cpu.flags == 0x0257);
+}
+
 int main(void)
 {
     awb_machine *machine = awb_create(NULL);
@@ -338,6 +364,7 @@ int main(void)
     check_jnc(machine);
     check_lea(machine);
     check_dec_register(machine);
+    check_adjacent_forms(machine);
     awb_destroy(machine);
     return 0;
 }
