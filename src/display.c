@@ -2,15 +2,30 @@
 
 #include <string.h>
 
+static bool packed_tiles(const awb_machine *m)
+{
+    return m->sphinx && (m->ports[0x60] & 0xe0) == 0xe0;
+}
+
 static unsigned tile_pixel(const awb_machine *m, unsigned tile, unsigned x, unsigned y)
 {
     if (tile & 0x4000) x ^= 7;
     if (tile & 0x8000) y ^= 7;
-    unsigned address = 0x2000 + (tile & 511) * 16 + y * 2;
-    if (awb_color_mode(m) && (tile & 0x2000)) address += 0x2000;
+    unsigned index = tile & 511;
+    if (awb_color_mode(m) && (tile & 0x2000)) index += 512;
+    if (packed_tiles(m)) {
+        unsigned byte = m->ram[0x4000 + index * 32 + y * 4 + x / 2];
+        return (byte >> ((x & 1u) ? 0 : 4)) & 15u;
+    }
+    unsigned address = 0x2000 + index * 16 + y * 2;
     unsigned bit = 7 - x;
     return ((m->ram[address] >> bit) & 1u) |
            (((m->ram[address + 1] >> bit) & 1u) << 1);
+}
+
+static bool opaque_pixel(const awb_machine *m, unsigned palette, unsigned color)
+{
+    return color || (!(palette & 4) && !packed_tiles(m));
 }
 
 static uint8_t shade(const awb_machine *m, unsigned index)
@@ -62,7 +77,7 @@ static void render_screen(const awb_machine *m, uint16_t *row, unsigned screen,
         unsigned tile = m->ram[address] | ((unsigned)m->ram[address + 1] << 8);
         unsigned palette = (tile >> 9) & 15;
         unsigned color = tile_pixel(m, tile, sx & 7, y & 7);
-        if (color || !(palette & 4)) {
+        if (opaque_pixel(m, palette, color)) {
             row[x] = palette_pixel(m, palette, color);
             if (screen) foreground[x] = true;
         }
@@ -88,7 +103,7 @@ static void render_sprites(awb_machine *m, uint16_t *row, const bool *foreground
             if (column >= AWB_WIDTH || (foreground[column] && !(tile & 0x2000)))
                 continue;
             unsigned color = tile_pixel(m, tile & ~0x2000u, x, y);
-            if (color || !(palette & 4))
+            if (opaque_pixel(m, palette, color))
                 row[column] = palette_pixel(m, palette, color);
         }
     }

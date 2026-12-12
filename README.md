@@ -155,10 +155,12 @@ bit, upper RAM gating, word transfer and completion before showing its scene.
 [Palette RAM](https://ws.nesdev.org/wiki/Display/Palette) ·
 [General DMA](https://ws.nesdev.org/wiki/DMA).
 
-This qualification covers Color's planar 2bpp mode and one IRAM-to-IRAM
-transfer at the existing fixed cadence. Broader Color cartridge support,
-including 4bpp tiles, Color EEPROM and sound DMA, still needs implementation
-and qualification.
+The diagnostic covers planar 2bpp and one IRAM-to-IRAM transfer at the
+existing fixed cadence. The independent [Wondersnake replay](tests/fixtures/wondersnake/README.md)
+exercises packed 4bpp. It enters level 1 and confirms that a direction press
+turns the snake down. The matched run without the direction press continues
+right, and the run with no input stays at the title. Planar 4bpp, Color
+EEPROM, sound DMA and wider cartridge compatibility remain open.
 
 ## License
 

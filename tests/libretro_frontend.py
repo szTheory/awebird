@@ -53,12 +53,14 @@ def monochrome_raster(frame, width, height):
 
 
 class Frontend:
-    def __init__(self, library, root, rotates):
+    def __init__(self, library, root, rotates, *, options=None):
         self.lib = c.CDLL(str(library))
         self.location = bytes(root)
         self.rotates = rotates
         self.rotation = 0
         self.options = {b"awebird_boot": b"direct", b"awebird_orientation": b"auto"}
+        if options:
+            self.options.update(options)
         self.changed = False
         self.controls = set()
         self.messages = []

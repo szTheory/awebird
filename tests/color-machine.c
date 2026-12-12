@@ -59,9 +59,39 @@ static void test_dma_cpu_stall(void)
     awb_destroy(m);
 }
 
+static void test_packed_tiles(void)
+{
+    awb_machine *m = awb_create(NULL);
+    assert(m);
+    m->sphinx = true;
+    awb_out(m, 0x60, 0xe0);
+    awb_out(m, 0x07, 1);
+    awb_out(m, 0x01, 0x1e);
+    awb_out(m, 0x14, 1);
+    awb_out(m, 0x00, 1);
+
+    /* Last tile in bank 1, flipped both ways. Row 0 uses the last four bytes. */
+    awb_write(m, 0x800, 0xff);
+    awb_write(m, 0x801, 0xe1);
+    awb_write(m, 0xbffc, 0x19);
+    awb_write(m, 0xbffd, 0x2a);
+    awb_write(m, 0xbffe, 0x30);
+    awb_write(m, 0xbfff, 0x4f);
+    for (unsigned i = 0; i < 16; ++i) awb_write(m, 0xfe00 + 2 * i, (uint8_t)i);
+    awb_write(m, 0xfe3d, 0x0a);
+    awb_render_line(m);
+
+    static const uint32_t expected[] = {255, 68, 0xaa0000, 51, 170, 34, 153, 17, 0xaa0000};
+    const uint32_t *row = awb_color_pixels(m);
+    for (unsigned x = 0; x < sizeof(expected) / sizeof(expected[0]); ++x)
+        assert(row[x] == expected[x]);
+    awb_destroy(m);
+}
+
 int main(void)
 {
     test_model_gates();
     test_dma_cpu_stall();
+    test_packed_tiles();
     return 0;
 }
