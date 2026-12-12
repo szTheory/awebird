@@ -30,11 +30,11 @@ if(BUILD_TESTING)
   set(sram_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-sram.ws")
   set(sram_other "${CMAKE_CURRENT_BINARY_DIR}/awebird-sram-portrait.ws")
   add_custom_command(OUTPUT "${landscape}" "${portrait}" "${sram_cart}" "${sram_other}"
-    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${landscape}"
-    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${portrait}" --portrait
-    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${sram_cart}" --sram
-    COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${sram_other}" --sram --portrait
-    DEPENDS tools/generate-diagnostic.py VERBATIM)
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${landscape}"
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${portrait}" --portrait
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${sram_cart}" --sram
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-diagnostic.py" "${sram_other}" --sram --portrait
+    DEPENDS tools/generate-diagnostic.py tools/wonderswan_rom.py VERBATIM)
   add_custom_target(diagnostic_cartridges ALL DEPENDS "${landscape}" "${portrait}" "${sram_cart}" "${sram_other}")
 
   add_executable(awebird-cpu-retail-boot tests/cpu-retail-boot.c)

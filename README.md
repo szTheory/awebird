@@ -113,6 +113,19 @@ frontend harness also checks SRAM across fresh processes. See the
 [Deck development setup](docs/deck-development.md) for RetroArch, ES-DE
 and the open homebrew smoke checks.
 
+With libretro and pinned Metis enabled in the same build, run
+`ctest --test-dir build -R '^libretro_menu$' --output-on-failure` to cold-boot
+the generated Apache-2.0 `awebird-menu.ws` cartridge. The replay sends guest
+A through libretro R for one frame. It compares two scripted cold boots and
+checks that a matched idle boot stays at the menu.
+
+To save the scene images and the frame and input identities on Linux, run:
+
+```sh
+python3 -B tests/libretro-menu.py build/awebird_libretro.so metis/ipl_aswan.bin \
+  build/awebird-menu.ws --capture-dir build/menu-evidence
+```
+
 ## License
 
 AweBird is licensed under [Apache 2.0](LICENSE). The libfuturo dispatcher

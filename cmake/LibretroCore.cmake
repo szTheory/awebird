@@ -29,6 +29,15 @@ target_include_directories(awebird_libretro PRIVATE "${libretro_include}")
 target_link_libraries(awebird_libretro PRIVATE awebird)
 awb_warnings(awebird_libretro)
 if(BUILD_TESTING)
-  add_test(NAME libretro_abi COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/libretro-abi.py"
+  add_test(NAME libretro_abi COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-abi.py"
     "$<TARGET_FILE:awebird_libretro>" "${landscape}" "${portrait}" "${sram_cart}" "${AWB_METIS_FIRMWARE}")
+  if(AWB_METIS_FIRMWARE)
+    set(menu_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-menu.ws")
+    add_custom_command(OUTPUT "${menu_cart}"
+      COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-menu.py" "${menu_cart}"
+      DEPENDS tools/generate-menu.py tools/wonderswan_rom.py VERBATIM)
+    add_custom_target(menu_cartridge ALL DEPENDS "${menu_cart}")
+    add_test(NAME libretro_menu COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-menu.py"
+      "$<TARGET_FILE:awebird_libretro>" "${AWB_METIS_FIRMWARE}" "${menu_cart}")
+  endif()
 endif()
