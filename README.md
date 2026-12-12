@@ -1,7 +1,7 @@
 # AweBird
 
-AweBird is a portable C emulator project for the original monochrome Bandai
-WonderSwan. The current diagnostic runs original guest code with both
+AweBird is a portable C emulator project for the Bandai WonderSwan. The
+original monochrome diagnostic runs guest code with both
 startup orientation hints and exercises banked ROM, segmented memory,
 tiles and sprites, interrupts, physical keypad groups and a wavetable tone.
 
@@ -133,6 +133,32 @@ when configuring libretro with pinned Metis. The `libretro_chips1` test
 compares two cold boots and checks the arrow's visible movement against a
 matched run that skips the play button. For frame captures and input and
 build identities, run `tests/libretro-chips1.py --help` with Python 3.
+
+### WonderSwan Color diagnostic
+
+Select **Console model → color** in the libretro core options, leave the boot
+path set to **firmware**, and reload content. Copy stock 8 KiB Metis SPHINX
+firmware to `awebird-sphinx.bin` in the frontend system directory. The
+original model remains the default and uses `awebird-aswan.bin`.
+
+From the same pinned Metis checkout described above, run
+`make -C metis ipl_aswan.bin ipl_sphinx.bin`. Set both
+`-DAWB_METIS_FIRMWARE="$PWD/metis/ipl_aswan.bin"` and
+`-DAWB_METIS_COLOR_FIRMWARE="$PWD/metis/ipl_sphinx.bin"` in the libretro
+build. The build generates the Apache-2.0 `awebird-color.wsc` cartridge.
+`ctest --test-dir build -R 'color' --output-on-failure` checks that GDMA stalls
+the CPU, and verifies that the generated cart cold-boots and redraws the
+same exact XRGB8888 raster after reset. The guest checks the read-only model
+bit, upper RAM gating, word transfer and completion before showing its scene.
+[System control](https://ws.nesdev.org/wiki/SoC) ·
+[Tile data](https://ws.nesdev.org/wiki/Display/Tile_Data) ·
+[Palette RAM](https://ws.nesdev.org/wiki/Display/Palette) ·
+[General DMA](https://ws.nesdev.org/wiki/DMA).
+
+This qualification covers Color's planar 2bpp mode and one IRAM-to-IRAM
+transfer at the existing fixed cadence. Broader Color cartridge support,
+including 4bpp tiles, Color EEPROM and sound DMA, still needs implementation
+and qualification.
 
 ## License
 

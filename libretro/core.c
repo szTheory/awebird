@@ -20,9 +20,9 @@ static struct {
     awb_machine *machine;
     uint8_t *rom;
     size_t rom_size;
-    uint8_t firmware[AWB_FIRMWARE_BYTES];
+    uint8_t firmware[AWB_COLOR_FIRMWARE_BYTES];
     awb_backing backing;
-    bool cold_boot, faulted, portrait, software_rotation, geometry_ready;
+    bool cold_boot, sphinx, faulted, portrait, software_rotation, geometry_ready;
 } session = {.backing = {.lock = -1}};
 
 static bool controller_enabled = true;
@@ -84,31 +84,35 @@ static void update_orientation(void)
     environment(RETRO_ENVIRONMENT_SET_GEOMETRY, &changed);
 }
 
-static bool read_firmware(uint8_t bytes[AWB_FIRMWARE_BYTES])
+static bool read_firmware(uint8_t *bytes, size_t size, const char *name)
 {
     const char *directory = NULL;
     if (!environment(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &directory) || !directory || !*directory)
         return false;
-    static const char name[] = "/awebird-aswan.bin";
     size_t length = strlen(directory);
-    if (length > SIZE_MAX - sizeof(name)) return false;
-    char *path = malloc(length + sizeof(name));
+    size_t name_size = strlen(name) + 1;
+    if (length > SIZE_MAX - name_size - 1) return false;
+    char *path = malloc(length + 1 + name_size);
     if (!path) return false;
     memcpy(path, directory, length);
-    memcpy(path + length, name, sizeof(name));
+    path[length] = '/';
+    memcpy(path + length + 1, name, name_size);
     FILE *file = fopen(path, "rb");
     free(path);
     if (!file) return false;
-    bool valid = fread(bytes, 1, AWB_FIRMWARE_BYTES, file) == AWB_FIRMWARE_BYTES &&
+    bool valid = fread(bytes, 1, size, file) == size &&
                  fgetc(file) == EOF && !ferror(file);
     return fclose(file) == 0 && valid;
 }
 
 static awb_status load_machine(awb_machine *machine, const uint8_t *rom, size_t size)
 {
+    if (session.sphinx)
+        return awb_load_color_with_firmware(machine, rom, size, session.firmware,
+                                            AWB_COLOR_FIRMWARE_BYTES);
     if (session.cold_boot)
         return awb_load_with_firmware(machine, rom, size,
-                                      session.firmware, sizeof(session.firmware));
+                                      session.firmware, AWB_FIRMWARE_BYTES);
     return awb_load_diagnostic(machine, rom, size);
 }
 
@@ -118,6 +122,7 @@ void retro_set_environment(retro_environment_t cb)
     if (!cb) return;
     static const struct retro_variable options[] = {
         {"awebird_boot", "Boot path (restart required); firmware|direct"},
+        {"awebird_model", "Console model (reload content); original|color"},
         {"awebird_orientation", "Display orientation; auto|landscape|portrait"},
         {NULL, NULL}
     };
@@ -145,7 +150,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
 void retro_get_system_info(struct retro_system_info *info)
 {
     *info = (struct retro_system_info){
-        .library_name = "AweBird", .library_version = "0.1.0-dev", .valid_extensions = "ws",
+        .library_name = "AweBird", .library_version = "0.1.0-dev", .valid_extensions = "ws|wsc",
         .need_fullpath = false, .block_extract = false,
     };
 }
@@ -162,7 +167,7 @@ bool retro_load_game(const struct retro_game_info *game)
 {
     if (!environment || !game || !game->data || session.machine) return false;
     if (game->size < 16 || game->size > AWB_MAX_ROM_BYTES) {
-        report("Unsupported cartridge size for original WonderSwan");
+        report("Unsupported WonderSwan cartridge size");
         return false;
     }
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
@@ -172,8 +177,19 @@ bool retro_load_game(const struct retro_game_info *game)
     }
     const char *boot = option("awebird_boot");
     session.cold_boot = !boot || strcmp(boot, "direct") != 0;
-    if (session.cold_boot && !read_firmware(session.firmware)) {
-        report("Place the 4 KiB awebird-aswan.bin firmware in the frontend system directory");
+    const char *model = option("awebird_model");
+    session.sphinx = model && strcmp(model, "color") == 0;
+    if (session.sphinx && !session.cold_boot) {
+        report("WonderSwan Color requires the firmware boot path");
+        return false;
+    }
+    size_t firmware_size = session.sphinx ? AWB_COLOR_FIRMWARE_BYTES : AWB_FIRMWARE_BYTES;
+    const char *firmware_name = session.sphinx ? "awebird-sphinx.bin" : "awebird-aswan.bin";
+    if (session.cold_boot && !read_firmware(session.firmware, firmware_size, firmware_name)) {
+        char message[128];
+        snprintf(message, sizeof(message), "Place the %zu KiB %s firmware in the frontend system directory",
+                 firmware_size / 1024, firmware_name);
+        report(message);
         return false;
     }
 
@@ -265,19 +281,21 @@ static uint32_t sample_buttons(void)
 static void publish_video(const awb_frame *frame)
 {
     if (!video) return;
-    if (session.software_rotation) {
-        for (unsigned y = 0; y < AWB_HEIGHT; ++y) {
-            for (unsigned x = 0; x < AWB_WIDTH; ++x) {
-                uint32_t gray = frame->pixels[y * AWB_WIDTH + x];
-                pixels[(AWB_WIDTH - 1 - x) * AWB_HEIGHT + y] = gray * UINT32_C(0x010101);
-            }
-        }
-        video(pixels, AWB_HEIGHT, AWB_WIDTH, AWB_HEIGHT * sizeof(*pixels));
+    const uint32_t *rgb = awb_color_pixels(session.machine);
+    if (rgb && !session.software_rotation) {
+        video(rgb, AWB_WIDTH, AWB_HEIGHT, AWB_WIDTH * sizeof(*rgb));
         return;
     }
-    for (size_t i = 0; i < AWB_WIDTH * AWB_HEIGHT; ++i)
-        pixels[i] = frame->pixels[i] * UINT32_C(0x010101);
-    video(pixels, AWB_WIDTH, AWB_HEIGHT, AWB_WIDTH * sizeof(*pixels));
+    for (unsigned y = 0; y < AWB_HEIGHT; ++y) {
+        for (unsigned x = 0; x < AWB_WIDTH; ++x) {
+            unsigned source = y * AWB_WIDTH + x;
+            unsigned target = session.software_rotation ? (AWB_WIDTH - 1 - x) * AWB_HEIGHT + y : source;
+            pixels[target] = rgb ? rgb[source] : frame->pixels[source] * UINT32_C(0x010101);
+        }
+    }
+    unsigned width = session.software_rotation ? AWB_HEIGHT : AWB_WIDTH;
+    unsigned height = session.software_rotation ? AWB_WIDTH : AWB_HEIGHT;
+    video(pixels, width, height, width * sizeof(*pixels));
 }
 
 void retro_run(void)

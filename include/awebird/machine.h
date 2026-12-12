@@ -15,6 +15,7 @@
 #define AWB_ROM_BYTES 131072u
 #define AWB_MAX_ROM_BYTES (16u * 1024u * 1024u)
 #define AWB_FIRMWARE_BYTES 4096u
+#define AWB_COLOR_FIRMWARE_BYTES 8192u
 #define AWB_SRAM_BYTES 8192u
 
 /* Each direction group has its own four physical positions, 1 through 4. */
@@ -42,6 +43,7 @@ typedef struct {
 } awb_allocator;
 
 typedef struct {
+    /* Grayscale raster for the original model. For SPHINX use awb_color_pixels. */
     uint8_t pixels[AWB_HEIGHT * AWB_WIDTH];
     int16_t audio[AWB_AUDIO_FRAMES * AWB_AUDIO_CHANNELS];
 } awb_frame;
@@ -70,6 +72,9 @@ awb_status awb_load_diagnostic(awb_machine *machine, const void *rom, size_t siz
  * no save or 8 KiB SRAM. A successful load owns both byte spans. */
 awb_status awb_load_with_firmware(awb_machine *machine, const void *rom, size_t rom_size,
                                  const void *firmware, size_t firmware_size);
+/* Select the SPHINX model and boot a standard cartridge through 8 KiB firmware. */
+awb_status awb_load_color_with_firmware(awb_machine *machine, const void *rom, size_t rom_size,
+                                       const void *firmware, size_t firmware_size);
 /* The cold-boot route accepts the authored battery-backed cartridge.
  * The host must validate the backing file identity before importing its bytes. */
 size_t awb_sram_size(const awb_machine *machine);
@@ -79,6 +84,9 @@ awb_boot awb_get_boot(const awb_machine *machine);
 bool awb_is_portrait(const awb_machine *machine);
 /* Output remains owned by the machine until the next load, run or destroy. */
 awb_status awb_run_frame(awb_machine *machine, uint32_t buttons, const awb_frame **frame);
+/* SPHINX video is XRGB8888 in guest raster order. The original model returns NULL.
+ * Read after a successful frame. Ownership is the same as for awb_run_frame. */
+const uint32_t *awb_color_pixels(const awb_machine *machine);
 awb_execution awb_get_execution(const awb_machine *machine);
 const char *awb_status_string(awb_status status);
 

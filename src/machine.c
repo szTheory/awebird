@@ -52,6 +52,11 @@ awb_boot awb_get_boot(const awb_machine *m)
     return m ? m->boot : (awb_boot){0};
 }
 
+const uint32_t *awb_color_pixels(const awb_machine *m)
+{
+    return m && m->sphinx ? m->color_pixels : NULL;
+}
+
 static unsigned line_compare(uint8_t configured)
 {
 #ifdef AWB_TEST_DELAY_LINE_IRQ
@@ -84,14 +89,16 @@ awb_status awb_run_frame(awb_machine *m, uint32_t buttons, const awb_frame **fra
     m->audio_index = 0;
     do {
         if (m->dot == 0) begin_line(m);
-        if (!m->cycles_left) {
-            m->cycles_left = awb_cpu_step(m);
+        if (m->cycles_left || !awb_tick_dma(m)) {
             if (!m->cycles_left) {
-                m->faulted = true;
-                return AWB_UNSUPPORTED_OPCODE;
+                m->cycles_left = awb_cpu_step(m);
+                if (!m->cycles_left) {
+                    m->faulted = true;
+                    return AWB_UNSUPPORTED_OPCODE;
+                }
             }
+            --m->cycles_left;
         }
-        --m->cycles_left;
         ++m->execution.clocks;
         awb_tick_audio(m);
         if (++m->dot == LINE_CLOCKS) {

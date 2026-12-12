@@ -46,14 +46,15 @@ def tile(index, row=0):
     return 0x2000 + index * 16 + row * 2
 
 
-def cartridge(p, identity, *, portrait=False, sram=False, bank_boundary=0):
+def cartridge(p, identity, *, portrait=False, sram=False, bank_boundary=0, color=False):
     rom = bytearray(ROM_SIZE)
     rom[0xFFFF] = bank_boundary
     rom[0x10000:0x10008] = identity
     start = 0x10000 + PROGRAM_OFFSET
     rom[start:start + len(p.code)] = p.code
-    # Far jump, original hardware, 128 KiB, selected save type, 16-bit ROM, Bandai 2001.
+    # Far jump, selected hardware, 128 KiB, selected save type, 16-bit ROM, Bandai 2001.
     struct.pack_into("<BHH", rom, ROM_SIZE - 16, 0xEA, PROGRAM_OFFSET, PROGRAM_SEGMENT)
+    rom[-9] = int(color)
     rom[-5] = int(sram)
     rom[-4] = 4 | portrait
     struct.pack_into("<H", rom, ROM_SIZE - 2, sum(rom[:-2]) & 0xFFFF)

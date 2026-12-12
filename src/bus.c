@@ -1,14 +1,67 @@
 #include "machine_internal.h"
 
+enum {
+    DMA_SRC = 0x40, DMA_SRC_BANK = 0x42, DMA_DST = 0x44, DMA_LEN = 0x46, DMA_CTRL = 0x48,
+    DMA_ACTIVE = 0x80, DMA_DECREMENT = 0x40, DMA_SETUP_CLOCKS = 5, DMA_WORD_CLOCKS = 2
+};
+
+static unsigned port_word(const awb_machine *m, unsigned port)
+{
+    return m->ports[port] | ((unsigned)m->ports[port + 1] << 8);
+}
+
+static void set_port_word(awb_machine *m, unsigned port, unsigned value)
+{
+    m->ports[port] = (uint8_t)value;
+    m->ports[port + 1] = (uint8_t)(value >> 8);
+}
+
+static uint32_t dma_source(const awb_machine *m)
+{
+    return port_word(m, DMA_SRC) | ((uint32_t)m->ports[DMA_SRC_BANK] << 16);
+}
+
+static bool dma_source_valid(const awb_machine *m, uint32_t address)
+{
+    return address < 0x10000u || (address >= 0x20000u && (m->ports[0xa0] & 0x0c) == 4);
+}
+
+bool awb_tick_dma(awb_machine *m)
+{
+    if (!(m->ports[DMA_CTRL] & DMA_ACTIVE)) return false;
+    if (--m->dma_word_clocks) return true;
+
+    uint32_t source = dma_source(m);
+    unsigned destination = port_word(m, DMA_DST);
+    unsigned remaining = port_word(m, DMA_LEN) - 2;
+    uint8_t low = awb_read(m, source);
+    uint8_t high = awb_read(m, source + 1);
+    awb_write(m, destination, low);
+    awb_write(m, destination + 1, high);
+
+    unsigned step = (m->ports[DMA_CTRL] & DMA_DECREMENT) ? -2u : 2u;
+    source = (source + step) & 0xfffffu;
+    set_port_word(m, DMA_SRC, source & 0xffffu);
+    m->ports[DMA_SRC_BANK] = (uint8_t)(source >> 16);
+    set_port_word(m, DMA_DST, destination + step);
+    set_port_word(m, DMA_LEN, remaining);
+    if (remaining && dma_source_valid(m, source))
+        m->dma_word_clocks = DMA_WORD_CLOCKS;
+    else
+        m->ports[DMA_CTRL] &= (uint8_t)~DMA_ACTIVE;
+    return true;
+}
+
 uint8_t awb_read(const awb_machine *m, uint32_t address)
 {
     address &= 0xfffff;
-    if (address >= FIRMWARE_BASE && m->boot.firmware_supplied && !m->boot.firmware_locked)
-        return m->firmware[address - FIRMWARE_BASE];
+    uint32_t firmware_base = 0x100000u - (m->sphinx ? AWB_COLOR_FIRMWARE_BYTES : AWB_FIRMWARE_BYTES);
+    if (address >= firmware_base && m->boot.firmware_supplied && !m->boot.firmware_locked)
+        return m->firmware[address - firmware_base];
     unsigned segment = address >> 16;
     const uint8_t *rom = m->large_rom ? m->large_rom : m->rom;
     switch (segment) {
-    case 0: return address < sizeof(m->ram) ? m->ram[address] : 0xff;
+    case 0: return address < MONO_RAM_BYTES || awb_color_mode(m) ? m->ram[address] : 0xff;
     case 1: return m->has_sram ? m->sram[address & (AWB_SRAM_BYTES - 1)] : 0xff;
     case 2: case 3:
         return rom[(((uint32_t)m->ports[0xc2 + segment - 2] << 16) |
@@ -21,13 +74,17 @@ uint8_t awb_read(const awb_machine *m, uint32_t address)
 void awb_write(awb_machine *m, uint32_t address, uint8_t value)
 {
     address &= 0xfffff;
-    if (address < sizeof(m->ram)) m->ram[address] = value;
+    if (address < MONO_RAM_BYTES || (address < COLOR_RAM_BYTES && awb_color_mode(m)))
+        m->ram[address] = value;
     if ((address >> 16) == 1 && m->has_sram)
         m->sram[address & (AWB_SRAM_BYTES - 1)] = value;
 }
 
 uint8_t awb_in(const awb_machine *m, uint8_t port)
 {
+    if (port >= DMA_SRC && port <= DMA_CTRL && (port == 0x43 || !awb_color_mode(m)))
+        return 0xff;
+    if ((port == 0x60 || port == 0x62) && !m->sphinx) return 0xff;
     if (port == 0x02) return (uint8_t)m->line;
     if (port == 0xb5) {
         uint8_t select = m->ports[port];
@@ -74,14 +131,26 @@ static void eeprom_control(awb_machine *m, uint8_t control)
 
 void awb_out(awb_machine *m, uint8_t port, uint8_t value)
 {
+    if (port >= DMA_SRC && port <= DMA_CTRL && !awb_color_mode(m)) return;
     switch (port) {
     case 0x02: case 0xb4: return;
+    case DMA_SRC: case DMA_DST: case DMA_LEN: value &= 0xfe; break;
+    case DMA_SRC_BANK: value &= 0x0f; break;
+    case 0x43: return;
+    case DMA_CTRL:
+        value &= DMA_ACTIVE | DMA_DECREMENT;
+        if (!port_word(m, DMA_LEN) || !dma_source_valid(m, dma_source(m)))
+            value &= (uint8_t)~DMA_ACTIVE;
+        if (value & DMA_ACTIVE) m->dma_word_clocks = DMA_SETUP_CLOCKS + DMA_WORD_CLOCKS;
+        break;
+    case 0x60: if (!m->sphinx) return; break;
+    case 0x62: if (!m->sphinx) return; value &= 1; break;
     case 0xa0:
         if (m->boot.firmware_supplied && !m->boot.firmware_locked && (value & FIRMWARE_LOCKOUT)) {
             m->boot.firmware_locked = true;
             m->boot.lockout_clock = m->execution.clocks;
         }
-        value = (uint8_t)((m->ports[port] & 0x81) | (value & 0x0d));
+        value = (uint8_t)((m->ports[port] & 0x83) | (value & 0x0d));
         break;
     case 0xb0: value &= 0xf8; break;
     case 0xb5: value &= 0x70; break;

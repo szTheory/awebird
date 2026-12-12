@@ -55,6 +55,12 @@ if(BUILD_TESTING)
   awb_warnings(awebird-monochrome-display)
   add_test(NAME monochrome_display COMMAND awebird-monochrome-display)
 
+  add_executable(awebird-color-machine tests/color-machine.c)
+  target_include_directories(awebird-color-machine PRIVATE src)
+  target_link_libraries(awebird-color-machine PRIVATE awebird)
+  awb_warnings(awebird-color-machine)
+  add_test(NAME color_machine COMMAND awebird-color-machine)
+
   add_executable(awebird-diagnostic tests/diagnostic.c)
   target_link_libraries(awebird-diagnostic PRIVATE awebird)
   add_dependencies(awebird-diagnostic diagnostic_cartridges)
