@@ -126,6 +126,14 @@ python3 -B tests/libretro-menu.py build/awebird_libretro.so metis/ipl_aswan.bin 
   build/awebird-menu.ws --capture-dir build/menu-evidence
 ```
 
+Build the [independent Chips1 Arrow Test cartridge](tests/fixtures/chips1/README.md)
+to exercise the Wonderful compiler startup and the monochrome second screen.
+Pass the resulting cart as `-DAWB_CHIPS1_FIXTURE=/path/to/chips1-arrow.ws`
+when configuring libretro with pinned Metis. The `libretro_chips1` test
+compares two cold boots and checks the arrow's visible movement against a
+matched run that skips the play button. For frame captures and input and
+build identities, run `tests/libretro-chips1.py --help` with Python 3.
+
 ## License
 
 AweBird is licensed under [Apache 2.0](LICENSE). The libfuturo dispatcher

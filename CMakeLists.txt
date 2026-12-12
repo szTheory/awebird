@@ -49,6 +49,12 @@ if(BUILD_TESTING)
   awb_warnings(awebird-cpu-vectors)
   add_test(NAME cpu_vectors COMMAND awebird-cpu-vectors)
 
+  add_executable(awebird-monochrome-display tests/monochrome-display.c)
+  target_include_directories(awebird-monochrome-display PRIVATE src)
+  target_link_libraries(awebird-monochrome-display PRIVATE awebird)
+  awb_warnings(awebird-monochrome-display)
+  add_test(NAME monochrome_display COMMAND awebird-monochrome-display)
+
   add_executable(awebird-diagnostic tests/diagnostic.c)
   target_link_libraries(awebird-diagnostic PRIVATE awebird)
   add_dependencies(awebird-diagnostic diagnostic_cartridges)

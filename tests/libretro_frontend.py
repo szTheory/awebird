@@ -37,6 +37,21 @@ def value(address, kind):
     return c.cast(address, c.POINTER(kind)).contents
 
 
+def monochrome_raster(frame, width, height):
+    actual_width, actual_height, pitch, raw = frame
+    if (actual_width, actual_height) != (width, height) or pitch < width * 4:
+        raise AssertionError(f"Unexpected video dimensions or pitch: {frame[:3]}")
+    gray = bytearray()
+    for y in range(height):
+        row = raw[y * pitch:y * pitch + width * 4]
+        for (pixel,) in struct.iter_unpack("=I", row):
+            shade = pixel & 255
+            if (pixel & 0xFFFFFF) != shade * 0x010101:
+                raise AssertionError(f"Unexpected XRGB8888 color: {pixel:#x}")
+            gray.append(shade)
+    return bytes(gray)
+
+
 class Frontend:
     def __init__(self, library, root, rotates):
         self.lib = c.CDLL(str(library))

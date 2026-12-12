@@ -5,10 +5,9 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import struct
 import tempfile
 
-from libretro_frontend import Frontend, SHOULDER_R
+from libretro_frontend import Frontend, SHOULDER_R, monochrome_raster
 
 WIDTH, HEIGHT = 224, 144
 INPUT_FRAME = 13  # One-based retro_run call number.
@@ -28,20 +27,6 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def grayscale(frame):
-    width, height, pitch, raw = frame
-    require((width, height) == (WIDTH, HEIGHT) and pitch >= width * 4,
-            f"Unexpected video dimensions or pitch: {frame[:3]}")
-    gray = bytearray()
-    for y in range(height):
-        row = raw[y * pitch:y * pitch + width * 4]
-        for (pixel,) in struct.iter_unpack("=I", row):
-            shade = pixel & 255
-            require(pixel == shade * 0x010101, f"Unexpected XRGB8888 value: {pixel:#x}")
-            gray.append(shade)
-    return bytes(gray)
-
-
 def replay(core, firmware, cart, press):
     with tempfile.TemporaryDirectory(prefix="awebird-menu-") as folder:
         root = Path(folder)
@@ -54,7 +39,7 @@ def replay(core, firmware, cart, press):
             for frame in range(1, RUN_FRAMES + 1):
                 buttons = (SHOULDER_R,) if press and frame == INPUT_FRAME else ()
                 frontend.step(buttons)
-                frames.append(grayscale(frontend.frame))
+                frames.append(monochrome_raster(frontend.frame, WIDTH, HEIGHT))
             require(not frontend.messages, frontend.messages)
             return frames
         finally:

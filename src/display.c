@@ -32,7 +32,36 @@ void awb_latch_sprites(awb_machine *m)
     m->sprite_count = m->ports[0x06] > 128 ? 128 : m->ports[0x06];
 }
 
-static void render_sprites(awb_machine *m, uint8_t *row)
+static bool in_window(const awb_machine *m, unsigned port, unsigned x)
+{
+    return x >= m->ports[port] && x <= m->ports[port + 2] &&
+           m->line >= m->ports[port + 1] && m->line <= m->ports[port + 3];
+}
+
+static void render_screen(const awb_machine *m, uint8_t *row, unsigned screen,
+                          bool *foreground)
+{
+    unsigned scroll = 0x10 + 2 * screen;
+    unsigned y = (m->line + m->ports[scroll + 1]) & 255u;
+    unsigned page = (m->ports[0x07] >> (screen * 4)) & 7u;
+    unsigned map_row = page * 0x800 + (y / 8) * 64;
+    unsigned window = screen ? m->ports[0x00] & 0x30 : 0;
+    for (unsigned x = 0; x < AWB_WIDTH; ++x) {
+        if ((window & 0x20) && in_window(m, 0x08, x) == ((window & 0x10) != 0))
+            continue;
+        unsigned sx = (x + m->ports[scroll]) & 255u;
+        unsigned address = map_row + (sx / 8) * 2;
+        unsigned tile = m->ram[address] | ((unsigned)m->ram[address + 1] << 8);
+        unsigned palette = (tile >> 9) & 15;
+        unsigned color = tile_pixel(m, tile, sx & 7, y & 7);
+        if (color || !(palette & 4)) {
+            row[x] = palette_pixel(m, palette, color);
+            if (screen) foreground[x] = true;
+        }
+    }
+}
+
+static void render_sprites(awb_machine *m, uint8_t *row, const bool *foreground)
 {
     unsigned visible[32];
     unsigned count = 0;
@@ -48,8 +77,10 @@ static void render_sprites(awb_machine *m, uint8_t *row)
         unsigned y = (m->line - entry[2]) & 255u;
         for (unsigned x = 0; x < 8; ++x) {
             unsigned column = (entry[3] + x) & 255u;
+            if (column >= AWB_WIDTH || (foreground[column] && !(tile & 0x2000)))
+                continue;
             unsigned color = tile_pixel(m, tile, x, y);
-            if (column < AWB_WIDTH && (color || !(palette & 4)))
+            if (color || !(palette & 4))
                 row[column] = palette_pixel(m, palette, color);
         }
     }
@@ -61,17 +92,8 @@ void awb_render_line(awb_machine *m)
     uint8_t background = shade(m, m->ports[0x01] & 7);
     memset(row, background, AWB_WIDTH);
     if (!(m->ports[0x14] & 1)) return;
-    if (m->ports[0x00] & 1) {
-        unsigned y = (m->line + m->ports[0x11]) & 255u;
-        unsigned map_row = (m->ports[0x07] & 7u) * 0x800 + (y / 8) * 64;
-        for (unsigned x = 0; x < AWB_WIDTH; ++x) {
-            unsigned sx = (x + m->ports[0x10]) & 255u;
-            unsigned address = map_row + (sx / 8) * 2;
-            unsigned tile = m->ram[address] | ((unsigned)m->ram[address + 1] << 8);
-            unsigned palette = (tile >> 9) & 15;
-            unsigned color = tile_pixel(m, tile, sx & 7, y & 7);
-            if (color || !(palette & 4)) row[x] = palette_pixel(m, palette, color);
-        }
-    }
-    if (m->ports[0x00] & 4) render_sprites(m, row);
+    bool foreground[AWB_WIDTH] = {false};
+    if (m->ports[0x00] & 1) render_screen(m, row, 0, foreground);
+    if (m->ports[0x00] & 2) render_screen(m, row, 1, foreground);
+    if (m->ports[0x00] & 4) render_sprites(m, row, foreground);
 }

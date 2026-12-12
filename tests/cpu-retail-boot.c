@@ -341,6 +341,80 @@ static void check_adjacent_forms(awb_machine *m)
     assert(m->cpu.ip == sizeof(code) && m->cpu.flags == 0x0257);
 }
 
+static void check_compiled_string_paths(awb_machine *m)
+{
+    static const uint8_t code[] = {
+        0x36, 0xad,       /* LODSW from SS:SI */
+        0xf3, 0xa5,       /* REP MOVSW from DS:SI to ES:DI */
+        0xf2, 0xae,       /* REPNE SCASB finds the byte at ES:DI+1 */
+    };
+    program(m, code, sizeof(code));
+    m->cpu.es = 0x50;
+    m->cpu.r[SI] = 0x30;
+    m->cpu.r[DI] = 0x50;
+    m->cpu.r[CX] = 2;
+    m->ram[0x330] = 0x5a;
+    m->ram[0x331] = 0xc3;
+    memcpy(m->ram + 0x232, "\x12\x34\x56\x78", 4);
+    m->ram[0x554] = 0x01;
+    m->ram[0x555] = 0x5a;
+    assert(awb_cpu_step(m) && m->cpu.r[AX] == 0xc35a && m->cpu.r[SI] == 0x32);
+    assert(awb_cpu_step(m) && m->cpu.ip == 2 && m->cpu.r[CX] == 1);
+    assert(awb_cpu_step(m) && m->cpu.ip == 4 && m->cpu.r[CX] == 0);
+    assert(memcmp(m->ram + 0x550, "\x12\x34\x56\x78", 4) == 0);
+    m->cpu.r[CX] = 3;
+    assert(awb_cpu_step(m) && m->cpu.ip == 4 && m->cpu.r[CX] == 2);
+    assert(awb_cpu_step(m) && m->cpu.ip == 6 && m->cpu.r[CX] == 1);
+    assert(m->cpu.r[DI] == 0x56 && m->cpu.r[SI] == 0x36 && (m->cpu.flags & 0x40));
+}
+
+static void check_compiled_arithmetic(awb_machine *m)
+{
+    static const uint8_t code[] = {
+        0x81, 0xf9, 0x00, 0x00, /* CMP CX,0 */
+        0x7c, 0x01,             /* JL skips HLT */
+        0xf4,
+        0xd0, 0xe4,             /* SHL AH,1 */
+        0xc1, 0xe1, 0x20,       /* SHL CX,32, masked to zero */
+        0x27,                   /* DAA */
+        0x6b, 0xdb, 0xff,       /* IMUL BX,BX,-1 */
+        0xf7, 0xe2,             /* MUL DX */
+    };
+    program(m, code, sizeof(code));
+    m->cpu.r[AX] = 0x8142;
+    m->cpu.r[CX] = 0xffff;
+    m->cpu.r[BX] = 0x8000;
+    m->cpu.r[DX] = 0x0100;
+    assert(awb_cpu_step(m) && m->cpu.r[CX] == 0xffff && (m->cpu.flags & 0x80));
+    assert(awb_cpu_step(m) && m->cpu.ip == 7 && !m->cpu.halted);
+    assert(awb_cpu_step(m) && m->cpu.r[AX] == 0x0242 && (m->cpu.flags & 0x801) == 0x801);
+    m->cpu.flags &= (uint16_t)~0x84;
+    assert(awb_cpu_step(m) && m->cpu.r[CX] == 0xffff && (m->cpu.flags & 0x85) == 0x85);
+    assert(awb_cpu_step(m) && m->cpu.r[AX] == 0x02a2 && (m->cpu.flags & 0x11) == 1);
+    assert(awb_cpu_step(m) && m->cpu.r[BX] == 0x8000 && (m->cpu.flags & 0x801) == 0x801);
+    assert(awb_cpu_step(m) && m->cpu.r[AX] == 0xa200 && m->cpu.r[DX] == 2);
+    assert((m->cpu.flags & 0x801) == 0x801 && m->cpu.ip == sizeof(code));
+}
+
+static void check_indirect_far_control(awb_machine *m)
+{
+    static const uint8_t code[] = {
+        0x26, 0xc5, 0x1e, 0x30, 0x00, /* LDS BX,ES:[30h] */
+        0xff, 0x1f,                   /* CALL FAR [BX] */
+    };
+    program(m, code, sizeof(code));
+    m->cpu.es = 0x40;
+    m->cpu.r[SP] = 0x80;
+    memcpy(m->ram + 0x430, "\x03\x00\x50\x00", 4); /* DS:BX <- 0050:0003 */
+    memcpy(m->ram + 0x503, "\x20\x00\x60\x00", 4); /* Target 0060:0020 */
+    memcpy(m->ram + 0x620, "\xca\x04\x00", 3);     /* RETF 4 */
+    assert(awb_cpu_step(m) && m->cpu.r[BX] == 3 && m->cpu.ds == 0x50);
+    assert(awb_cpu_step(m) && m->cpu.cs == 0x60 && m->cpu.ip == 0x20);
+    assert(m->cpu.r[SP] == 0x7c && m->ram[0x37c] == 7 && m->ram[0x37e] == 0x10);
+    assert(awb_cpu_step(m) && m->cpu.cs == 0x10 && m->cpu.ip == 7);
+    assert(m->cpu.r[SP] == 0x84 && m->cpu.flags == 2);
+}
+
 int main(void)
 {
     awb_machine *machine = awb_create(NULL);
@@ -365,6 +439,9 @@ int main(void)
     check_lea(machine);
     check_dec_register(machine);
     check_adjacent_forms(machine);
+    check_compiled_string_paths(machine);
+    check_compiled_arithmetic(machine);
+    check_indirect_far_control(machine);
     awb_destroy(machine);
     return 0;
 }
