@@ -76,8 +76,13 @@ void awb_write(awb_machine *m, uint32_t address, uint8_t value)
     address &= 0xfffff;
     if (address < MONO_RAM_BYTES || (address < COLOR_RAM_BYTES && awb_color_mode(m)))
         m->ram[address] = value;
-    if ((address >> 16) == 1 && m->has_sram)
-        m->sram[address & (AWB_SRAM_BYTES - 1)] = value;
+    if ((address >> 16) == 1 && m->has_sram) {
+        uint8_t *byte = &m->sram[address & (AWB_SRAM_BYTES - 1)];
+        if (*byte != value) {
+            *byte = value;
+            ++m->sram_generation;
+        }
+    }
 }
 
 uint8_t awb_in(const awb_machine *m, uint8_t port)

@@ -24,6 +24,7 @@ struct awb_machine {
     size_t rom_mask;
     uint8_t firmware[AWB_COLOR_FIRMWARE_BYTES];
     uint8_t sram[AWB_SRAM_BYTES];
+    uint64_t sram_generation;
     uint16_t eeprom[EEPROM_WORDS];
     uint16_t eeprom_read;
     bool eeprom_write_enable, eeprom_protected, eeprom_read_done, has_sram;

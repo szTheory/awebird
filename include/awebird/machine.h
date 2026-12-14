@@ -78,6 +78,8 @@ awb_status awb_load_color_with_firmware(awb_machine *machine, const void *rom, s
 /* The cold-boot route accepts the authored battery-backed cartridge.
  * The host must validate the backing file identity before importing its bytes. */
 size_t awb_sram_size(const awb_machine *machine);
+/* Counts guest writes that changed an SRAM byte since the last successful load. */
+uint64_t awb_sram_generation(const awb_machine *machine);
 awb_status awb_import_sram(awb_machine *machine, const void *bytes, size_t size);
 awb_status awb_copy_sram(const awb_machine *machine, void *bytes, size_t size);
 awb_boot awb_get_boot(const awb_machine *machine);

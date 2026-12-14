@@ -103,6 +103,11 @@ size_t awb_sram_size(const awb_machine *m)
     return m && m->has_sram ? AWB_SRAM_BYTES : 0;
 }
 
+uint64_t awb_sram_generation(const awb_machine *m)
+{
+    return m ? m->sram_generation : 0;
+}
+
 awb_status awb_import_sram(awb_machine *m, const void *bytes, size_t size)
 {
     if (!m || !bytes || m->execution.clocks || m->faulted) return AWB_INVALID_ARGUMENT;

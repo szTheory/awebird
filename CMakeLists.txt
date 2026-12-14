@@ -107,7 +107,7 @@ if(BUILD_TESTING)
     -P "${PROJECT_SOURCE_DIR}/tests/expect-wrong-line.cmake")
 endif()
 
-option(AWB_ENABLE_LIBFUTURO "Build the pinned libfuturo diagnostic profile and package" OFF)
+option(AWB_ENABLE_LIBFUTURO "Build the pinned libfuturo profiles and package" OFF)
 if(AWB_ENABLE_LIBFUTURO)
   include(cmake/NativeProfile.cmake)
 endif()

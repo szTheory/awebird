@@ -5,24 +5,31 @@
 #define FRAME_LIMIT UINT32_MAX
 #define AUDIO_SAMPLES (AWB_AUDIO_FRAMES * AWB_AUDIO_CHANNELS)
 
-static const char profile_id[] = "awebird-wonderswan-diagnostic-v1";
-static const char configuration[] = "awebird-original-diagnostic";
+static const char diagnostic_profile[] = "awebird-wonderswan-diagnostic-v1";
+static const char diagnostic_configuration[] = "awebird-original-diagnostic";
+static const char cartridge_configuration[] = "awebird-original-cartridge";
 
-static bool accepts_configuration(const char *id)
+static bool accepts_configuration(bool cartridge, const char *id)
 {
-    return !id || strcmp(id, configuration) == 0;
+    return !id || strcmp(id, cartridge ? cartridge_configuration : diagnostic_configuration) == 0;
+}
+
+bool lf_awebird_is_cartridge(const char *id)
+{
+    return id && strcmp(id, AWB_LF_CARTRIDGE_PROFILE) == 0;
 }
 
 bool lf_awebird_matches(const char *id)
 {
-    return id && strcmp(id, profile_id) == 0;
+    return id && (strcmp(id, diagnostic_profile) == 0 || lf_awebird_is_cartridge(id));
 }
 
-lf_status lf_awebird_profile(const char *id, lf_profile *out)
+lf_status lf_awebird_profile(bool cartridge, const char *id, lf_profile *out)
 {
-    if (!accepts_configuration(id)) return LF_UNSUPPORTED;
+    if (!accepts_configuration(cartridge, id)) return LF_UNSUPPORTED;
     *out = (lf_profile){
-        .struct_size = sizeof(*out), .profile_id = profile_id, .core_id = "awebird",
+        .struct_size = sizeof(*out), .core_id = "awebird",
+        .profile_id = cartridge ? AWB_LF_CARTRIDGE_PROFILE : diagnostic_profile,
         .build_id = LF_BUILD_ID, .api_revision = 1, .behavior_revision = 1,
         .input_mask = AWB_BUTTON_MASK, .max_work_units = 1, .max_guest_units = FRAME_LIMIT,
         .atomic_quantum_units = 1, .time_unit = LF_TIME_FRAME,
@@ -31,22 +38,28 @@ lf_status lf_awebird_profile(const char *id, lf_profile *out)
         .video_width = AWB_WIDTH, .video_height = AWB_HEIGHT, .video_bytes_per_pixel = 1,
         .audio_rate_numerator = AWB_AUDIO_HZ, .audio_rate_denominator = 1,
         .audio_channels = AWB_AUDIO_CHANNELS, .min_video_stride_bytes = AWB_WIDTH,
-        .max_audio_samples_per_call = AUDIO_SAMPLES, .max_content_bytes = AWB_ROM_BYTES,
-        .effective_configuration_id = configuration,
+        .max_audio_samples_per_call = AUDIO_SAMPLES,
+        .max_content_bytes = cartridge ? AWB_MAX_ROM_BYTES : AWB_ROM_BYTES,
+        .effective_configuration_id = cartridge ? cartridge_configuration : diagnostic_configuration,
         .frame_rate_numerator = 4000, .frame_rate_denominator = 53,
     };
     return LF_OK;
 }
 
-lf_status lf_awebird_capability(const char *id, lf_capability capability, uint32_t *supported)
+lf_status lf_awebird_capability(bool cartridge, const char *id, lf_capability capability,
+                               uint32_t *supported)
 {
-    if (!accepts_configuration(id)) return LF_UNSUPPORTED;
+    if (!accepts_configuration(cartridge, id)) return LF_UNSUPPORTED;
     switch (capability) {
     case LF_CAP_LOGICAL_INPUT: case LF_CAP_BOUNDED_EXECUTION:
     case LF_CAP_SOFTWARE_VIDEO: case LF_CAP_AUDIO:
         *supported = 1;
         return LF_OK;
-    case LF_CAP_IN_MEMORY_MEDIA_COPY: case LF_CAP_SNAPSHOT:
+    case LF_CAP_IN_MEMORY_MEDIA_COPY:
+        if (!cartridge) return LF_UNSUPPORTED;
+        *supported = 1;
+        return LF_OK;
+    case LF_CAP_SNAPSHOT:
     case LF_CAP_HARDWARE_VIDEO: case LF_CAP_CONCURRENT_USE:
         return LF_UNSUPPORTED;
     }
@@ -61,22 +74,71 @@ lf_status lf_awebird_input(lf_awebird *state, const lf_input *input)
     return LF_OK;
 }
 
+static lf_status finish_load(lf_awebird *state, size_t size, lf_load_result *out)
+{
+    state->loaded = true;
+    state->frames = 0;
+    state->buttons = 0;
+    out->loaded = 1;
+    out->content_size_bytes = size;
+    out->effective_configuration_id = state->cartridge ? cartridge_configuration : diagnostic_configuration;
+    return LF_OK;
+}
+
 lf_status lf_awebird_load(lf_awebird *state, const lf_load_request *request, lf_load_result *out)
 {
     *out = (lf_load_result){.struct_size = sizeof(*out)};
     if (!request || request->struct_size != sizeof(*request) ||
         !request->content_data || !request->content_size_bytes) return LF_INVALID_ARGUMENT;
-    if (!accepts_configuration(request->configuration_id)) return LF_UNSUPPORTED;
+    if (state->cartridge || !accepts_configuration(false, request->configuration_id)) return LF_UNSUPPORTED;
     if (request->content_size_bytes > AWB_ROM_BYTES) return LF_LIMIT_EXCEEDED;
     if (awb_load_diagnostic(state->machine, request->content_data,
                             request->content_size_bytes) != AWB_OK) return LF_UNSUPPORTED;
-    state->loaded = true;
-    state->frames = 0;
-    state->buttons = 0;
-    out->loaded = 1;
-    out->content_size_bytes = request->content_size_bytes;
-    out->effective_configuration_id = configuration;
+    return finish_load(state, request->content_size_bytes, out);
+}
+
+lf_status lf_awebird_load_cartridge(lf_awebird *state, const awb_lf_cartridge_request_v1 *request,
+                                   lf_load_result *out)
+{
+    if (!state->cartridge) return LF_UNSUPPORTED;
+    if (!request || request->struct_size != sizeof(*request) ||
+        !request->cartridge_data || !request->cartridge_size_bytes) return LF_INVALID_ARGUMENT;
+    if (request->cartridge_size_bytes > AWB_MAX_ROM_BYTES) return LF_LIMIT_EXCEEDED;
+    awb_status status = awb_load_with_firmware(state->machine,
+        request->cartridge_data, request->cartridge_size_bytes,
+        request->firmware_data, request->firmware_size_bytes);
+    switch (status) {
+    case AWB_OK: return finish_load(state, request->cartridge_size_bytes, out);
+    case AWB_MISSING_FIRMWARE: case AWB_INVALID_FIRMWARE: return LF_INVALID_ARGUMENT;
+    case AWB_RESOURCE_EXHAUSTED: return LF_RESOURCE_EXHAUSTED;
+    default: return LF_UNSUPPORTED;
+    }
+}
+
+lf_status lf_awebird_copy_media(const lf_awebird *state, uint8_t *destination,
+                                size_t capacity_bytes, lf_media_info *out)
+{
+    if (!state->cartridge) return LF_UNSUPPORTED;
+    if (!state->loaded) return LF_INVALID_ARGUMENT;
+    size_t extent = awb_sram_size(state->machine);
+    if (!extent) return LF_UNSUPPORTED;
+    if (capacity_bytes < extent) return LF_BUFFER_TOO_SMALL;
+    if (awb_copy_sram(state->machine, destination, extent) != AWB_OK) return LF_INVALID_ARGUMENT;
+    *out = (lf_media_info){
+        .struct_size = sizeof(*out), .identity = AWB_LF_CARTRIDGE_SRAM,
+        .extent_bytes = extent, .guest_generation = awb_sram_generation(state->machine),
+    };
     return LF_OK;
+}
+
+lf_status lf_awebird_import_media(lf_awebird *state, const char *identity,
+                                  const uint8_t *source, size_t extent_bytes)
+{
+    if (!state->cartridge) return LF_UNSUPPORTED;
+    if (!state->loaded) return LF_INVALID_ARGUMENT;
+    if (!awb_sram_size(state->machine) || strcmp(identity, AWB_LF_CARTRIDGE_SRAM) != 0)
+        return LF_UNSUPPORTED;
+    return awb_import_sram(state->machine, source, extent_bytes) == AWB_OK ? LF_OK : LF_INVALID_ARGUMENT;
 }
 
 lf_status lf_awebird_advance(lf_awebird *state, const lf_run_request *request, lf_run_result *out)

@@ -31,7 +31,7 @@ Retail cartridges, Bandai firmware and host presentation require later
 qualification. [WonderSwan timing](https://ws.nesdev.org/wiki/Timing),
 [interrupts](https://ws.nesdev.org/wiki/Interrupts), [mapper](https://ws.nesdev.org/wiki/Mapper).
 
-## Native libfuturo diagnostic
+## Native libfuturo package
 
 ```sh
 cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBFUTURO=ON
@@ -41,7 +41,7 @@ cmake --install build-native --prefix /path/to/local-install
 ```
 
 The build fetches [libfuturo at a fixed revision](https://github.com/szTheory/libfuturo/tree/ee59aae281ff2d21a157c5aa2377197994fec559)
-and compiles its dispatcher with the AweBird diagnostic profile. For an offline
+and compiles its dispatcher with the AweBird profiles. For an offline
 build, pass `-DAWB_LIBFUTURO_SOURCE=/path/to/clean/pinned/checkout`. The CTest
 qualification builds one consumer from source and a fresh consumer after
 moving the staging prefix. Both check the same guest output and destination
@@ -68,6 +68,29 @@ load result has one content span and carries no orientation metadata, so a
 host that presents rotated content must read the validated cartridge hint
 and apply its own rotation and input policy. This profile exposes no firmware,
 persistent media or snapshots.
+
+### Cold-boot a cartridge with ASWAN
+
+Include `<awebird/libfuturo.h>` from the same installed package. Create
+`AWB_LF_CARTRIDGE_PROFILE` with `lf_create`, then call
+`awb_lf_load_cartridge_v1` with an `awb_lf_cartridge_request_v1` and an
+`lf_load_result`. Set both `struct_size` fields and supply separate byte spans
+for the cartridge and the 4 KiB ASWAN image. After the call the host can
+release both buffers. The loader uses the existing original-model cartridge
+rules. The installed libfuturo SDK header and diagnostic profile retain
+their existing interface.
+
+For a cart with 8 KiB SRAM, associate the save with the cartridge and
+configuration in the host. Use `lf_copy_media` to export exactly 8 KiB.
+On a fresh launch, load the same cartridge and firmware, then call
+`lf_import_media` with `AWB_LF_CARTRIDGE_SRAM` and the saved bytes before the
+first positive advance. The media identity describes the SRAM slot. The
+host owns the save path, file writes and content checks.
+
+With pinned `AWB_METIS_FIRMWARE` configured, run
+`ctest --test-dir build-native -R '^native_cartridge_relocated$' --output-on-failure`.
+The test links a standalone consumer against the relocated package and
+verifies a guest-written SRAM marker after a clean exit and fresh process.
 
 ## Boot open firmware and test SRAM
 

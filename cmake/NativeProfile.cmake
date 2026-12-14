@@ -45,11 +45,13 @@ target_link_libraries(awebird-libfuturo PRIVATE awebird)
 target_include_directories(awebird-libfuturo
   PRIVATE "${sdk_source}/src" "${PROJECT_SOURCE_DIR}/native"
   PUBLIC "$<BUILD_INTERFACE:${sdk_source}/include>"
+         "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
          "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
 set(identity "${sdk_revision}|${CMAKE_SYSTEM_NAME}|${CMAKE_SYSTEM_PROCESSOR}|${CMAKE_C_COMPILER_ID}|${CMAKE_C_COMPILER_VERSION}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}")
 foreach(path IN ITEMS CMakeLists.txt cmake/NativeProfile.cmake native/libfuturo-dispatch.patch
-    native/profile.c native/profile.h include/awebird/machine.h src/machine_internal.h ${machine_sources})
+    native/profile.c native/profile.h include/awebird/libfuturo.h include/awebird/machine.h
+    src/machine_internal.h ${machine_sources})
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/${path}")
   file(SHA256 "${PROJECT_SOURCE_DIR}/${path}" digest)
   string(APPEND identity "|${path}=${digest}")
@@ -66,6 +68,7 @@ install(EXPORT awebird-libfuturo-targets NAMESPACE awebird:: DESTINATION "${pack
 install(FILES cmake/awebird-libfuturo-config.cmake DESTINATION "${package_dir}")
 install(FILES "${sdk_source}/include/libfuturo/libfuturo.h"
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/libfuturo")
+install(FILES include/awebird/libfuturo.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/awebird")
 install(FILES "${sdk_source}/LICENSE"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/libfuturo")
 
@@ -81,4 +84,11 @@ if(BUILD_TESTING)
     "-DLANDSCAPE=${landscape}" "-DPORTRAIT=${portrait}"
     "-DSOURCE_CONSUMER=$<TARGET_FILE:awebird-native-diagnostic>"
     -P "${PROJECT_SOURCE_DIR}/tests/native-relocated.cmake")
+  if(AWB_METIS_FIRMWARE)
+    add_test(NAME native_cartridge_relocated COMMAND "${CMAKE_COMMAND}"
+      "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}" "-DSOURCE=${PROJECT_SOURCE_DIR}"
+      "-DCONFIG=$<CONFIG>" "-DPACKAGE_DIR=${package_dir}" "-DCC=${CMAKE_C_COMPILER}"
+      "-DFIRMWARE=${AWB_METIS_FIRMWARE}" "-DCART=${sram_cart}"
+      -P "${PROJECT_SOURCE_DIR}/tests/native-cartridge-relocated.cmake")
+  endif()
 endif()
