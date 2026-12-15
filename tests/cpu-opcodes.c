@@ -257,6 +257,42 @@ static const cpu_vector over_log = {
     rep_stosb_ram, 2, NULL, 0, NULL, 0, 0, false, false
 };
 
+/* Port, halted and stray-write cases. out_al writes 42 to port 5 and out_ax
+ * writes AX to ports 5 and 6, low byte first. */
+static const flat_byte out_al_ram[] = {{0x10100, 0xe6}, {0x10101, 0x05}};
+static const flat_byte out_ax_ram[] = {{0x10100, 0xe7}, {0x10101, 0x05}};
+static const flat_byte hlt_ram[] = {{0x10100, 0xf4}};
+static const flat_port_access out_al_ports[] = {{1, 5, 0x42}};
+static const flat_port_access out_al_wrong_port[] = {{1, 6, 0x42}};
+static const flat_port_access out_al_wrong_value[] = {{1, 5, 0x43}};
+static const flat_port_access out_al_wrong_direction[] = {{0, 5, 0x42}};
+static const flat_port_access out_ax_ports[] = {{1, 5, 0x42}, {1, 6, 0x12}};
+static const flat_port_access out_ax_swapped[] = {{1, 6, 0x12}, {1, 5, 0x42}};
+
+#define PORT_CASE(id, ram, ports) \
+    {id, 0x0fd5, STATE(0x1242, 0, 0, 0x0100), STATE(0x1242, 0, 0, 0x0102), \
+     ram, 2, NULL, 0, ports, sizeof(ports) / sizeof((ports)[0]), 0, false, false}
+static const cpu_vector out_al_ok = PORT_CASE("self/out-al-ok", out_al_ram, out_al_ports);
+static const cpu_vector out_wrong_port = PORT_CASE("self/out-wrong-port", out_al_ram, out_al_wrong_port);
+static const cpu_vector out_wrong_value = PORT_CASE("self/out-wrong-value", out_al_ram, out_al_wrong_value);
+static const cpu_vector out_wrong_direction =
+    PORT_CASE("self/out-wrong-direction", out_al_ram, out_al_wrong_direction);
+static const cpu_vector out_ax_ok = PORT_CASE("self/out-ax-ok", out_ax_ram, out_ax_ports);
+static const cpu_vector out_ax_order = PORT_CASE("self/out-ax-order", out_ax_ram, out_ax_swapped);
+static const cpu_vector halts = {
+    "self/halted-ok", 0x0fd5, STATE(0, 0, 0, 0x0100), STATE(0, 0, 0, 0x0101),
+    hlt_ram, 1, NULL, 0, NULL, 0, 0, false, true
+};
+static const cpu_vector halt_unexpected = {
+    "self/halted-wrong", 0x0fd5, STATE(0, 0, 0, 0x0100), STATE(0, 0, 0, 0x0101),
+    hlt_ram, 1, NULL, 0, NULL, 0, 0, false, false
+};
+/* MOV [0],AX stores 0003 at 20000, which this vector does not list. */
+static const cpu_vector stray_write = {
+    "self/stray-write", 0x0fd5, STATE(0x0003, 0, 0, 0x0100), STATE(0x0003, 0, 0, 0x0103),
+    store_word_ram, 3, NULL, 0, NULL, 0, 0, false, false
+};
+
 /* wanted is NULL for a case that must pass, else part of the required reason. */
 static bool expect(awb_machine *machine, const cpu_vector *vector, const char *wanted)
 {
@@ -267,6 +303,8 @@ static bool expect(awb_machine *machine, const cpu_vector *vector, const char *w
     return false;
 }
 
+enum { SELF_TESTS = 13 };
+
 static int self_test(awb_machine *machine)
 {
     unsigned passed = 0;
@@ -276,8 +314,17 @@ static int self_test(awb_machine *machine)
     passed += expect(machine, &over_step_cap, "step cap reached");
     step_cap = DEFAULT_STEP_CAP;
     passed += expect(machine, &over_log, "log overflow");
-    printf("cpu_opcodes_selftest: %u of 4\n", passed);
-    return passed == 4 ? EXIT_SUCCESS : EXIT_FAILURE;
+    passed += expect(machine, &out_al_ok, NULL);
+    passed += expect(machine, &out_wrong_port, "port number");
+    passed += expect(machine, &out_wrong_value, "port value");
+    passed += expect(machine, &out_wrong_direction, "port direction");
+    passed += expect(machine, &out_ax_ok, NULL);
+    passed += expect(machine, &out_ax_order, "port number");
+    passed += expect(machine, &halts, NULL);
+    passed += expect(machine, &halt_unexpected, "halted expected 0000, got 0001");
+    passed += expect(machine, &stray_write, "byte 20000");
+    printf("cpu_opcodes_selftest: %u of %u\n", passed, SELF_TESTS);
+    return passed == SELF_TESTS ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 #define COUNT(table) (sizeof(table) / sizeof((table)[0]))

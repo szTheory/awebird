@@ -74,12 +74,21 @@ if(BUILD_TESTING)
     target_link_libraries(awebird-cpu-${mutant} PRIVATE awebird-cpu-harness awebird-cpu-renamed)
     awb_warnings(awebird-cpu-${mutant})
   endforeach()
+  # OUT DX,AL with its port write removed, which only the port comparison sees.
+  add_executable(awebird-cpu-skip-out tests/cpu-mutant.c)
+  target_include_directories(awebird-cpu-skip-out PRIVATE include src)
+  target_compile_definitions(awebird-cpu-skip-out PRIVATE AWB_MUTANT_SKIP_OUT=0xee)
+  target_link_libraries(awebird-cpu-skip-out PRIVATE awebird-cpu-harness awebird-cpu-renamed)
+  awb_warnings(awebird-cpu-skip-out)
   add_test(NAME cpu_drop_rejected COMMAND "${CMAKE_COMMAND}"
     "-DPATTERN=opcode 40: documented form reports unsupported"
     -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-drop>)
   add_test(NAME cpu_nop_rejected COMMAND "${CMAKE_COMMAND}"
     "-DPATTERN=hand/inc-ax: AX expected 8000"
     -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-nop>)
+  add_test(NAME cpu_skip_out_rejected COMMAND "${CMAKE_COMMAND}"
+    "-DPATTERN=hand/out-dx-al: port access count expected 0001, got 0000"
+    -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-skip-out>)
 
   # The vendored V20 data stays licensed, within its size budget and accounted for.
   add_test(NAME vector_budget COMMAND Python3::Interpreter -B -c [==[
