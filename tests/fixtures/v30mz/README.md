@@ -395,6 +395,14 @@ Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `
 | `cpu_pop_sp_inc_wins_rejected` | POP SP ends with the incremented SP instead of the popped word. On a 16-bit machine no addressing mode uses SP as a base, so no real decode-order hazard exists for POP r/m; this mutant is what gives the order of the pop and the register write its teeth | `AWB_MUTANT_POP_SP_INC_WINS` (after the step of `8F /0` with mod 3 and rm 4, SP is set to the SP taken before the step plus 2) | `hand/pop-sp-8f:` |
 | `cpu_drop_c8_rejected` | ENTER (C8) is not implemented | `AWB_MUTANT_DROP=0xc8` | `opcode C8[^:]*: documented form reports unsupported` |
 | `cpu_nop_c8_rejected` | ENTER does nothing | `AWB_MUTANT_NOP=0xc8` | `hand/enter-0:` |
+| `cpu_drop_6c_rejected` | INSB (6C) is not implemented | `AWB_MUTANT_DROP=0x6c` | `opcode 6C[^:]*: documented form reports unsupported` |
+| `cpu_nop_6c_rejected` | INSB does nothing | `AWB_MUTANT_NOP=0x6c` | `hand/ins-b:` |
+| `cpu_drop_6d_rejected` | INSW (6D) is not implemented | `AWB_MUTANT_DROP=0x6d` | `opcode 6D[^:]*: documented form reports unsupported` |
+| `cpu_nop_6d_rejected` | INSW does nothing | `AWB_MUTANT_NOP=0x6d` | `hand/ins-w:` |
+| `cpu_drop_6e_rejected` | OUTSB (6E) is not implemented | `AWB_MUTANT_DROP=0x6e` | `opcode 6E[^:]*: documented form reports unsupported` |
+| `cpu_nop_6e_rejected` | OUTSB does nothing | `AWB_MUTANT_NOP=0x6e` | `hand/outs-b:` |
+| `cpu_drop_6f_rejected` | OUTSW (6F) is not implemented | `AWB_MUTANT_DROP=0x6f` | `opcode 6F[^:]*: documented form reports unsupported` |
+| `cpu_nop_6f_rejected` | OUTSW does nothing | `AWB_MUTANT_NOP=0x6f` | `hand/outs-w:` |
 | `cpu_enter_level_mask4_rejected` | ENTER masks its level to four bits | `AWB_MUTANT_FN_ENTER_LEVEL_MASK4` | `hand/enter-31:` |
 | `cpu_enter_level_unmasked_rejected` | ENTER does not mask its level | `AWB_MUTANT_FN_ENTER_LEVEL_UNMASKED` | `hand/enter-32:` |
 | `cpu_bound_unsigned_rejected` | BOUND compares the value and the bounds as unsigned numbers | `AWB_MUTANT_FN_BOUND_UNSIGNED` | `hand/bound-negative-in:` |
