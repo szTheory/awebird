@@ -348,6 +348,37 @@ now, or wake as the manual says? This needs a maintainer decision before any
 change; until then these tests guard the current behavior and no other code
 depends on the answer.
 
+## V20 differences
+
+Each place where the V30MZ behavior held here differs from what the pinned V20
+corpus records, or where the corpus has no case, has one row. A row names its
+source, a confidence and the existing vectors that pin the V30MZ rule. The
+`v30mz_ledger` test fails when a row names a vector that does not exist, has no
+source text or no confidence word, and when this directory holds a file other
+than `LICENSE.ws-test-suite`, `README.md`, `sequences.inc` and `vectors.inc` or
+the license text no longer matches the digest stated in "Sources". Sources are
+cited as facts only; no text from them is copied. Confidence words are HIGH,
+MEDIUM-HIGH, MEDIUM, LOW-MEDIUM and LOW.
+
+Two clock differences kept for replay neutrality, DAA at 3 clocks against 10 and
+the MUL and IMUL memory forms at 5 against 4 (see "Clock differences kept for
+replay neutrality"), are not pinned by any vector and so have no row. That is a
+gap, not a claim.
+
+| Form | V20 behavior | V30MZ behavior with source | Confidence | Vectors |
+| --- | --- | --- | --- | --- |
+| PUSH SP, in both encodings and inside PUSHA | Not a difference: the V20 corpus stores the decremented SP. The core stored the old value, which was wrong against both. | PUSH SP stores SP minus 2, and PUSHA still stores the original SP. Source: WSCpuTest facts, the V20 corpus and the manual PUSHA description. | MEDIUM | `hand/push-sp`, `hand/push-sp-ff`, `hand/push-sp-wrap`, `hand/pusha-sp` |
+| ENTER with a level above 31 | The corpus stops at level 31, so the V20 mask is unknown. | The level is masked to five bits: 32, 33 and 255 act as 0, 1 and 31. Source: manual, the V30MZ and V30HL differences table. | MEDIUM-HIGH | `hand/enter-32`, `hand/enter-33`, `hand/enter-255` |
+| D8-DF with a memory operand | Reads a word from memory and consumes the displacement bytes. | Consumes the displacement bytes, makes no memory cycle and costs 1 clock. Source: manual Table A-1 FPO1 row; no V30MZ hardware datum for the memory form. | MEDIUM | `hand/fpo1-d8-mod1`, `hand/fpo1-d9-mod2`, `hand/fpo1-da-direct`, `hand/fpo1-db-mod0`, `hand/fpo1-es-override` |
+| D8-DF with mod 3 | The corpus excludes the register form. | Consumes the ModRM byte only and changes nothing, accepted by decision. Source: manual Table A-1 (FPO1 as a no-op); no V30MZ datum for the register form. | MEDIUM | `hand/fpo1-reg-d8`, `hand/fpo1-reg-d9`, `hand/fpo1-reg-da`, `hand/fpo1-reg-db`, `hand/fpo1-reg-dc`, `hand/fpo1-reg-dd`, `hand/fpo1-reg-de`, `hand/fpo1-reg-df` |
+| WAIT (9B, the manual's POLL) | Waits until the POLL pin is active. | A one-byte no-op of 9 clocks, with POLLB held low. Source: manual Table A-1, WSdev and WSCpuTest facts. | MEDIUM | `hand/wait`, `seq/clock-wait` |
+| INS and OUTS with REP | The corpus leaves out REP cases above its memory budget. | One iteration per step, an interrupted repeat stacks the prefix IP, and an empty repeat does nothing. Source: manual REP INM and REP OUTM; interrupted-repeat rule held, unverified. | LOW-MEDIUM | `seq/rep-insb`, `seq/rep-outsw`, `seq/rep-ins-irq`, `seq/rep-outs-irq`, `hand/rep-ins-cx0` |
+| Opcode 82 | The corpus records 82 as the byte immediate group. | Runs as the byte immediate group and does not sign-extend, so it differs from 83. Source: manual Table A-1 and the V20 corpus; the forms Table A-1 does not print are by decision. | MEDIUM | `hand/grp82-add-80`, `hand/grp82-or`, `hand/grp82-and`, `hand/grp82-xor`, `hand/grp82-cmp`, `hand/grp82-mem` |
+| POP r/m, register form | The corpus has no case for the register form. | POP into a register loads it from the stack and POP SP takes the popped value. Source: manual Table A-1 and WSCpuTest facts. | MEDIUM | `hand/pop-rm-reg`, `hand/pop-sp-8f` |
+| Clocks of INS, OUTS and WAIT | Not recorded by the corpus. | INS 6, OUTS 7 and WAIT 9 clocks as manual Table A-1 lists them; WSdev prints 5, 5 and 10 and the difference is a documented gap. Source: manual Table A-1 and WSdev. | MEDIUM | `seq/clock-ins-b`, `seq/clock-outs-b`, `seq/clock-wait` |
+| OF after a rotate with count zero | The V20 leaves OF unchanged. | OF follows the rotate formula on the unchanged value. Source: WSCpuTest, a single source. | LOW-MEDIUM | `hand/rol-count0-of` |
+| AAM with a zero base | The pinned corpus keeps only the base 0A. | The zero base takes the divide error with the stacked IP after both bytes and 25 clocks. Source: the next-instruction rule for divide errors, held as an assumption. | LOW | `hand/aam-0`, `seq/aam-0-entry` |
+
 ## Mutant tests
 
 Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `CMakeLists.txt` as `cpu_<name>_rejected`. The test passes only when the CPU test exits with status 1 and prints a message that matches the pattern, which names the opcode or the sequence id the mutant breaks. A group form (the `/n` of F6 and F7) is dropped or turned into a no-op by `AWB_MUTANT_DROP_SUB` and `AWB_MUTANT_NOP_SUB` with `AWB_MUTANT_SUB`, which pick the form by the ModRM reg field after any segment override, LOCK or REP prefix. A function-level mutant replaces one decision inside the core (an IDIV range edge or a BOUND compare rule): the three functions are renamed in a private copy of the arithmetic source and a wrapper in the shim takes the original name, so the renamed function is replaced in that executable only. The three earlier mutants of INC AX and OUT DX,AL (`cpu_drop_rejected`, `cpu_nop_rejected`, `cpu_skip_out_rejected`) are unchanged.

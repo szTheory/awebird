@@ -272,6 +272,13 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
      "exclusions.txt and inputs.sha256 name different files")
 ]==] "${PROJECT_SOURCE_DIR}/tests/fixtures/v20")
 
+  # The V20 difference ledger names real vectors and the v30mz fixtures stay licensed.
+  add_test(NAME v30mz_ledger COMMAND Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/v30mz-ledger.py"
+    "${PROJECT_SOURCE_DIR}/tests/fixtures/v30mz/README.md"
+    "${PROJECT_SOURCE_DIR}/tests/fixtures/v30mz/vectors.inc"
+    "${PROJECT_SOURCE_DIR}/tests/fixtures/v30mz/sequences.inc"
+    "${PROJECT_SOURCE_DIR}/tests/fixtures/v30mz")
+
   add_executable(awebird-monochrome-display tests/monochrome-display.c)
   target_include_directories(awebird-monochrome-display PRIVATE src)
   target_link_libraries(awebird-monochrome-display PRIVATE awebird)
