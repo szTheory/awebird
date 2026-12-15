@@ -1,5 +1,7 @@
-/* Replays instruction vectors through src/cpu.c on the flat test bus. */
+/* Checks src/cpu.c on the flat test bus: every first byte and ModRM byte
+ * against the hand-written manifest, then the instruction vectors. */
 
+#include "cpu-manifest.h"
 #include "flat-bus.h"
 
 #include <stdarg.h>
@@ -273,6 +275,203 @@ static int self_test(awb_machine *machine)
     return passed == 4 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+#define COUNT(table) (sizeof(table) / sizeof((table)[0]))
+
+enum { CLASS_NONE, CLASS_DOCUMENTED, CLASS_ACCEPTED, CLASS_UNSUPPORTED };
+enum { SUB_NONE = 8 };
+
+typedef struct {
+    unsigned class, matches;
+    unsigned sub;  /* reg value used as a sub-opcode, or SUB_NONE */
+    unsigned form; /* FORM_NONE, FORM_REG or FORM_MEM */
+} form_class;
+
+static void match_rows(form_class *found, unsigned class, const manifest_row *rows,
+                       size_t count, unsigned opcode, unsigned second)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const manifest_row *row = &rows[i];
+        unsigned reg = (second >> 3) & 7;
+        unsigned form = row->forms == FORM_NONE ? FORM_NONE : second >= 0xc0 ? FORM_REG : FORM_MEM;
+        if (opcode < row->first || opcode > row->last) continue;
+        if (form != FORM_NONE && !(row->forms & form)) continue;
+        if (row->subs != NO_SUB && !(row->subs & (1u << reg))) continue;
+        if (row->second == SECOND_0A && second != 0x0a) continue;
+        if (row->second == SECOND_NOT_0A && second == 0x0a) continue;
+        ++found->matches;
+        found->class = class;
+        found->form = form;
+        found->sub = row->subs != NO_SUB ? reg : SUB_NONE;
+    }
+}
+
+static form_class classify(unsigned opcode, unsigned second)
+{
+    form_class found = {CLASS_NONE, 0, SUB_NONE, FORM_NONE};
+    match_rows(&found, CLASS_DOCUMENTED, documented_rows, COUNT(documented_rows), opcode, second);
+    match_rows(&found, CLASS_ACCEPTED, accepted_rows, COUNT(accepted_rows), opcode, second);
+    match_rows(&found, CLASS_UNSUPPORTED, unsupported_rows, COUNT(unsupported_rows), opcode, second);
+    return found;
+}
+
+static bool is_prefix(unsigned opcode)
+{
+    for (size_t i = 0; i < COUNT(prefix_rows); ++i)
+        if (prefix_rows[i].byte == opcode) return true;
+    return false;
+}
+
+static bool is_pending(unsigned opcode, unsigned sub)
+{
+    for (size_t i = 0; i < COUNT(pending_rows); ++i)
+        if (opcode >= pending_rows[i].first && opcode <= pending_rows[i].last &&
+            (!pending_rows[i].subs || (sub != SUB_NONE && (pending_rows[i].subs & (1u << sub)))))
+            return true;
+    return false;
+}
+
+/* Steps one instruction from a full CPU reset, then returns memory to zero. */
+static bool probe(awb_machine *machine, bool nonzero, uint8_t first, uint8_t second)
+{
+    static const awb_cpu zero, busy = {
+        .r = {0x1234, 0x0003, 0x0056, 0x0200, 0x1000, 0x0300, 0x0400, 0x0500},
+        .cs = 0x1000, .ds = 0x2000, .es = 0x3000, .ss = 0x4000, .ip = 0x0100, .flags = 0xf002
+    };
+    machine->cpu = nonzero ? busy : zero;
+    machine->sphinx = false;
+    uint32_t address = ((uint32_t)machine->cpu.cs << 4) + machine->cpu.ip;
+    flat_log_reset();
+    flat_poke(address, first);
+    flat_poke(address + 1, second);
+    bool ran = awb_cpu_step(machine) != 0;
+    for (size_t i = 0; i < flat_write_count(); ++i) flat_poke(flat_write_address(i), 0);
+    flat_poke(address, 0);
+    flat_poke(address + 1, 0);
+    return ran;
+}
+
+/* NULL when the core did what the class and pending state require. */
+static const char *judge(bool ran, unsigned class, bool pending)
+{
+    if (class == CLASS_UNSUPPORTED) return ran ? "unsupported form executes" : NULL;
+    if (pending) return ran ? "pending form now executes; remove it from pending" : NULL;
+    if (ran) return NULL;
+    return class == CLASS_DOCUMENTED ? "documented form reports unsupported" :
+                                       "accepted form reports unsupported";
+}
+
+static void report_form(unsigned opcode, unsigned sub, unsigned form, const char *problem)
+{
+    char suffix[16] = "";
+    if (sub != SUB_NONE) snprintf(suffix, sizeof(suffix), " /%u", sub);
+    fprintf(stderr, "cpu_opcodes: opcode %02X%s%s: %s\n", opcode, suffix,
+            form == FORM_REG ? " reg" : form == FORM_MEM ? " mem" : "", problem);
+}
+
+/* A pending row has to name something that could execute later. */
+static bool pending_names_forms(void)
+{
+    bool passed = true;
+    for (size_t i = 0; i < COUNT(pending_rows); ++i) {
+        for (unsigned opcode = pending_rows[i].first; opcode <= pending_rows[i].last; ++opcode) {
+            bool named = is_prefix(opcode);
+            for (unsigned second = 0; second < 256 && !named; ++second) {
+                form_class found = classify(opcode, second);
+                named = (found.class == CLASS_DOCUMENTED || found.class == CLASS_ACCEPTED) &&
+                        is_pending(opcode, found.sub);
+            }
+            if (!named) {
+                report_form(opcode, SUB_NONE, FORM_NONE, "pending row names no form");
+                passed = false;
+            }
+        }
+    }
+    return passed;
+}
+
+static bool check_prefixes(awb_machine *machine)
+{
+    bool passed = true;
+    for (size_t i = 0; i < COUNT(prefix_probes); ++i) {
+        uint8_t prefix = prefix_probes[i].prefix, opcode = prefix_probes[i].opcode;
+        bool pending = (prefix_probes[i].rule == PREFIX_REP_IGNORED && pending_rep_ignored) ||
+                       (prefix_probes[i].rule == PREFIX_LOCK && is_pending(prefix, SUB_NONE));
+        unsigned class = prefix_probes[i].rule == PREFIX_ACCEPTED ? CLASS_ACCEPTED : CLASS_DOCUMENTED;
+        const char *problem = NULL;
+        for (int state = 0; state < 2 && !problem; ++state)
+            problem = judge(probe(machine, state != 0, prefix, opcode), class, pending);
+        if (problem) {
+            fprintf(stderr, "cpu_opcodes: opcode %02X before %02X (%s): %s\n",
+                    (unsigned)prefix, (unsigned)opcode, prefix_probes[i].reason, problem);
+            passed = false;
+        }
+    }
+    return passed;
+}
+
+static void print_pending(unsigned cells)
+{
+    printf("cpu_opcodes: pending:");
+    for (size_t i = 0; i < COUNT(pending_rows); ++i)
+        for (unsigned opcode = pending_rows[i].first; opcode <= pending_rows[i].last; ++opcode) {
+            if (!pending_rows[i].subs) printf(" %02X", opcode);
+            for (unsigned sub = 0; sub < 8; ++sub)
+                if (pending_rows[i].subs & (1u << sub)) printf(" %02X /%u", opcode, sub);
+        }
+    printf("%s (%u documented cells)\n",
+           pending_rep_ignored ? ", REP before a non-string instruction" : "", cells);
+}
+
+/* Two-way check: what the manifest says runs must run, and nothing else may. */
+static bool check_coverage(awb_machine *machine)
+{
+    static bool seen[256][SUB_NONE + 1][3], reported[256][SUB_NONE + 1][3];
+    unsigned cells = 0, forms = 0, pending_cells = 0, reports = 0;
+    bool passed = true;
+    for (unsigned opcode = 0; opcode < 256; ++opcode) {
+        bool form_seen[SUB_NONE + 1] = {false};
+        for (unsigned second = 0; second < 256; ++second) {
+            form_class found = classify(opcode, second);
+            const char *problem = NULL;
+            unsigned sub = found.sub, form = found.form;
+            if (found.matches != (is_prefix(opcode) ? 0u : 1u)) {
+                sub = (second >> 3) & 7;
+                form = second >= 0xc0 ? FORM_REG : FORM_MEM;
+                problem = found.matches ? "classified twice" : "unclassified form";
+            } else if (!found.matches) {
+                continue; /* prefix bytes are probed with a following instruction */
+            } else {
+                bool pending = found.class != CLASS_UNSUPPORTED && is_pending(opcode, sub);
+                if (found.class == CLASS_DOCUMENTED && !seen[opcode][sub][form]) {
+                    seen[opcode][sub][form] = true;
+                    ++cells;
+                    pending_cells += pending;
+                    forms += !form_seen[sub];
+                    form_seen[sub] = true;
+                }
+                for (int state = 0; state < 2 && !problem; ++state)
+                    problem = judge(probe(machine, state != 0, (uint8_t)opcode, (uint8_t)second),
+                                    found.class, pending);
+            }
+            if (!problem) continue;
+            passed = false;
+            if (reported[opcode][sub][form]) continue;
+            reported[opcode][sub][form] = true;
+            if (reports++ < MAX_REPORTS) report_form(opcode, sub, form, problem);
+        }
+    }
+    if (cells != DOCUMENTED_CELLS || forms != DOCUMENTED_FORMS) {
+        fprintf(stderr, "cpu_opcodes: manifest has %u documented cells and %u forms, "
+                "expected %d and %d\n", cells, forms, DOCUMENTED_CELLS, DOCUMENTED_FORMS);
+        passed = false;
+    }
+    passed &= pending_names_forms();
+    passed &= check_prefixes(machine);
+    printf("cpu_opcodes: documented cells: %u\n", cells);
+    print_pending(pending_cells);
+    return passed;
+}
+
 static int replay(awb_machine *machine)
 {
     size_t count = sizeof(vectors) / sizeof(vectors[0]), passed = 0, reports = 0;
@@ -294,7 +493,14 @@ int main(int argc, char **argv)
     }
     awb_machine *machine = calloc(1, sizeof(*machine));
     if (!machine) return EXIT_FAILURE;
-    int status = testing_harness ? self_test(machine) : replay(machine);
+    int status;
+    if (testing_harness) {
+        status = self_test(machine);
+    } else {
+        bool covered = check_coverage(machine);
+        status = replay(machine);
+        if (!covered) status = EXIT_FAILURE;
+    }
     free(machine);
     return status;
 }
