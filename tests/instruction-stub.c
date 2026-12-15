@@ -17,7 +17,7 @@
 
 /* Screen order and the two-column layout are fixed by tools/generate-instructions.py. */
 static const char *const rows[] = {"cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
-                                     "das"};
+                                     "das", "aaa", "aas", "aam", "aad"};
 enum { ROWS = sizeof(rows) / sizeof(rows[0]), ROWS_PER_COLUMN = (ROWS + 1) / 2, RUN_FRAMES = 24 };
 
 typedef enum { PASSED, FAILED, NOT_RUN } row_status;

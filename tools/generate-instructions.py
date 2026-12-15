@@ -44,7 +44,7 @@ REVERSED = 1 << 9  # Palette 1.
 # characters) and its status word at tile column 10 + 14 * column, on tile row 1 + line.
 # Both hosts and tests/instruction-rows.py repeat this rule.
 ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
-         "das")
+         "das", "aaa", "aas", "aam", "aad")
 ROWS_PER_COLUMN = (len(ORDER) + 1) // 2
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
@@ -100,6 +100,15 @@ class Row(Program):
     def require_cx(self, value):
         value = self.expected(value, 0xFFFF)
         self.emit(0x81, 0xF9, value & 0xFF, value >> 8)  # cmp cx, value
+        self.fail_if(JNZ)
+
+    def require_bx(self, value):
+        value = self.expected(value, 0xFFFF)
+        self.emit(0x81, 0xFB, value & 0xFF, value >> 8)  # cmp bx, value
+        self.fail_if(JNZ)
+
+    def require_cl(self, value):
+        self.emit(0x80, 0xF9, self.expected(value, 0xFF))  # cmp cl, value
         self.fail_if(JNZ)
 
     def jump_forward(self, opcode):
@@ -295,12 +304,37 @@ def check_das(p):
     p.require_ah(0x13)
 
 
+def check_adjust(p, start, instruction, result, flags):
+    """Run an ASCII adjust or its relatives, keep AX in BX and the flag byte in CL, then compare both."""
+    p.ax(start)
+    p.emit(*instruction)
+    p.emit(0x89, 0xC3, 0x9F, 0x88, 0xE1)  # mov bx, ax; lahf; mov cl, ah: none of them touch the flags
+    p.require_bx(result)
+    p.require_cl(flags)
+
+
+def check_aaa(p):
+    check_adjust(p, 0x000A, (0x37,), 0x0100, 0x57)  # hand/aaa-0a, F057
+
+
+def check_aas(p):
+    check_adjust(p, 0x050A, (0x3F,), 0x0404, 0x57)  # hand/aas-0a, F057
+
+
+def check_aam(p):
+    check_adjust(p, 0x003C, (0xD4, 0x10), 0x030C, 0x06)  # hand/aam-16, F006
+
+
+def check_aad(p):
+    check_adjust(p, 0x0230, (0xD5, 0x10), 0x0050, 0x06)  # hand/aad-16, F006
+
+
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
     "int3": check_int3, "pushf": check_pushf, "popf": check_popf, "int-n": check_int_n,
     "into": check_into, "rep": check_rep, "lock": check_lock, "trap": check_trap,
-    "das": check_das,
+    "das": check_das, "aaa": check_aaa, "aas": check_aas, "aam": check_aam, "aad": check_aad,
 }
 
 
