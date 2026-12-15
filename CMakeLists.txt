@@ -81,6 +81,39 @@ if(BUILD_TESTING)
     "-DPATTERN=hand/inc-ax: AX expected 8000"
     -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-nop>)
 
+  # The vendored V20 data stays licensed, within its size budget and accounted for.
+  add_test(NAME vector_budget COMMAND Python3::Interpreter -B -c [==[
+import pathlib
+import sys
+
+def need(ok, reason):
+    if not ok:
+        sys.exit("vector_budget: " + reason)
+
+root = pathlib.Path(sys.argv[1])
+for name in ("LICENSE", "README.md", "metadata.json", "inputs.sha256",
+             "exclusions.txt", "vectors.inc"):
+    need((root / name).is_file(), name + " is missing")
+size = (root / "vectors.inc").stat().st_size
+need(0 < size <= 2000000, f"vectors.inc is {size} bytes, allowed 1 to 2000000")
+inputs = {line.split()[1] for line in (root / "inputs.sha256").read_text().splitlines()}
+inputs.discard("v1_native/metadata.json")
+files = []
+for line in (root / "exclusions.txt").read_text().splitlines():
+    if line.startswith(("#", "TOTAL ")):
+        continue
+    name, *pairs = line.split()
+    counts = {key: int(value) for key, value in (pair.split("=") for pair in pairs)}
+    need({"total", "admitted", "selected"} <= set(counts), name + ": counts are missing")
+    total, admitted, selected = (counts.pop(key) for key in ("total", "admitted", "selected"))
+    need(total == admitted + sum(counts.values()),
+         name + ": total is not admitted plus excluded")
+    need(selected <= admitted, name + ": more cases selected than admitted")
+    files.append(name)
+need(inputs and len(files) == len(set(files)) and set(files) == inputs,
+     "exclusions.txt and inputs.sha256 name different files")
+]==] "${PROJECT_SOURCE_DIR}/tests/fixtures/v20")
+
   add_executable(awebird-monochrome-display tests/monochrome-display.c)
   target_include_directories(awebird-monochrome-display PRIVATE src)
   target_link_libraries(awebird-monochrome-display PRIVATE awebird)

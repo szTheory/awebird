@@ -584,6 +584,38 @@ static unsigned *fix_count(unsigned *counts, const char *bug)
     return &counts[bug[1] == '4' ? 0 : bug[1] == '5' ? 1 : bug[1] == '7' ? 2 : 3];
 }
 
+/* Cells with a vector that passed or that fails as a named pending fix. */
+static bool behavior_checked[256][SUB_NONE + 1][3];
+
+static void mark_cell(const cpu_vector *vector)
+{
+    decoded found = decode_vector(vector);
+    uint8_t modrm = (uint8_t)((found.mod << 6) | (found.reg << 3) | found.rm);
+    form_class cell = classify(found.opcode, modrm);
+    behavior_checked[found.opcode][cell.sub][cell.form] = true;
+}
+
+/* A documented cell that runs needs a behavior check, not only a probe. */
+static bool check_cell_vectors(void)
+{
+    static bool reported[256][SUB_NONE + 1][3];
+    unsigned reports = 0;
+    bool passed = true;
+    for (unsigned opcode = 0; opcode < 256; ++opcode)
+        for (unsigned second = 0; second < 256; ++second) {
+            form_class found = classify(opcode, second);
+            if (found.class != CLASS_DOCUMENTED || is_pending(opcode, found.sub) ||
+                behavior_checked[opcode][found.sub][found.form] ||
+                reported[opcode][found.sub][found.form])
+                continue;
+            reported[opcode][found.sub][found.form] = true;
+            passed = false;
+            if (reports++ < MAX_REPORTS)
+                report_form(opcode, found.sub, found.form, "documented cell has no passing vector");
+        }
+    return passed;
+}
+
 static int replay(awb_machine *machine)
 {
     size_t count = vector_count(), passed = 0, fixes = 0, waiting = 0, reports = 0;
@@ -607,11 +639,13 @@ static int replay(awb_machine *machine)
         if (bug && result) {
             ++fixes;
             ++*fix_count(bug_counts, bug);
+            mark_cell(vector);
         } else if (bug) {
             fprintf(stderr, "cpu_opcodes: %s: pending fix now passes; remove it\n", vector->id);
             failed = true;
         } else if (!result) {
             ++passed;
+            mark_cell(vector);
         } else {
             failed = true;
             if (reports++ < MAX_REPORTS) fprintf(stderr, "%s\n", result);
@@ -620,6 +654,7 @@ static int replay(awb_machine *machine)
     printf("cpu_opcodes: %zu of %zu vectors passed, %zu pending fixes, %zu in pending forms\n",
            passed, count, fixes, waiting);
     print_fixes(bug_counts);
+    failed |= !check_cell_vectors();
     if (!COUNT(hand_vectors) || !COUNT(corpus_vectors)) {
         fprintf(stderr, "cpu_opcodes: empty vector array\n");
         failed = true;
