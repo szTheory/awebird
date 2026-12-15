@@ -655,8 +655,9 @@ static decoded decode_vector(const cpu_vector *vector)
                      (uint8_t)(modrm & 7)};
 }
 
-/* Cells with a vector that passed. */
-typedef bool checked_cells[256][SUB_NONE + 1][3];
+/* Cells with a vector that passed, by class: AAM with base 0A is documented and
+ * with another immediate is accepted, and both are the same opcode cell. */
+typedef bool checked_cells[CLASS_UNSUPPORTED + 1][256][SUB_NONE + 1][3];
 static checked_cells behavior_checked;
 
 static void mark_cell(const cpu_vector *vector)
@@ -664,7 +665,7 @@ static void mark_cell(const cpu_vector *vector)
     decoded found = decode_vector(vector);
     uint8_t modrm = (uint8_t)((found.mod << 6) | (found.reg << 3) | found.rm);
     form_class cell = classify(&production_tables, found.opcode, modrm);
-    behavior_checked[found.opcode][cell.sub][cell.form] = true;
+    behavior_checked[cell.class][found.opcode][cell.sub][cell.form] = true;
 }
 
 /* A documented or accepted cell that runs needs a behavior check, not only a
@@ -681,7 +682,7 @@ static bool check_cell_vectors(const row_tables *tables, checked_cells *checked)
         for (unsigned second = 0; second < 256; ++second) {
             form_class found = classify(tables, opcode, second);
             if ((found.class != CLASS_DOCUMENTED && found.class != CLASS_ACCEPTED) ||
-                (*checked)[opcode][found.sub][found.form] ||
+                (*checked)[found.class][opcode][found.sub][found.form] ||
                 reported[opcode][found.sub][found.form])
                 continue;
             reported[opcode][found.sub][found.form] = true;
@@ -946,17 +947,33 @@ static bool gate_reports_missing_vector(void)
     memset(checked, 1, sizeof(checked));
     coverage_quiet = true;
     bool clean = check_cell_vectors(&production_tables, &checked);
-    checked[0x90][SUB_NONE][FORM_NONE] = false;
+    checked[CLASS_DOCUMENTED][0x90][SUB_NONE][FORM_NONE] = false;
     bool documented = !check_cell_vectors(&production_tables, &checked) &&
                       gate_said("opcode 90: documented cell has no passing vector",
                                 "documented cell without a vector");
-    checked[0x90][SUB_NONE][FORM_NONE] = true;
-    checked[0xd8][SUB_NONE][FORM_REG] = false;
+    checked[CLASS_DOCUMENTED][0x90][SUB_NONE][FORM_NONE] = true;
+    checked[CLASS_ACCEPTED][0xd8][SUB_NONE][FORM_REG] = false;
     bool accepted = !check_cell_vectors(&production_tables, &checked) &&
                     gate_said("opcode D8 reg: accepted cell has no passing vector",
                               "accepted cell without a vector");
     coverage_quiet = false;
     return clean && documented && accepted;
+}
+
+/* AAM with base 0A and AAM with another immediate are the same cell of the
+ * opcode map: a vector for the documented one must not stand in for the accepted one. */
+static bool gate_reports_missing_accepted_aam_vector(void)
+{
+    static checked_cells checked;
+    memset(checked, 1, sizeof(checked)); /* the documented D4 cell keeps its vector */
+    coverage_quiet = true;
+    bool clean = check_cell_vectors(&production_tables, &checked);
+    checked[CLASS_ACCEPTED][0xd4][SUB_NONE][FORM_NONE] = false;
+    bool missing = !check_cell_vectors(&production_tables, &checked) &&
+                   gate_said("opcode D4: accepted cell has no passing vector",
+                             "accepted AAM cell without a vector");
+    coverage_quiet = false;
+    return clean && missing;
 }
 
 /* NOP is listed as expected-unsupported although the core runs it. */
@@ -975,7 +992,7 @@ static bool gate_reports_unsupported_runs(awb_machine *machine)
     return !passed && gate_said("opcode 90: unsupported form executes", "unsupported form runs");
 }
 
-enum { SELF_TESTS = 27 };
+enum { SELF_TESTS = 28 };
 
 static int self_test(awb_machine *machine)
 {
@@ -1009,6 +1026,7 @@ static int self_test(awb_machine *machine)
                               "hand/probe-1: hand vector hides PF AF ZF SF but");
     passed += gate_reports_unlisted(machine);
     passed += gate_reports_missing_vector();
+    passed += gate_reports_missing_accepted_aam_vector();
     passed += gate_reports_unsupported_runs(machine);
     printf("cpu_opcodes_selftest: %u of %u\n", passed, SELF_TESTS);
     return passed == SELF_TESTS ? EXIT_SUCCESS : EXIT_FAILURE;
