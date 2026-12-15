@@ -231,8 +231,9 @@ flat test bus. A coverage gate compares the core with a hand-written manifest
 of the documented V30MZ forms. It fails when a documented form reports
 unsupported, when a form is in none of the manifest lists, when a documented or
 accepted form that runs has no passing vector, when an expected-unsupported
-form runs, and when the number of documented, accepted or expected-unsupported
-forms moves from the values locked in the manifest. The expected-unsupported
+form runs, and when the cell or form count of the documented, accepted or
+expected-unsupported class moves from the values locked in the manifest. The
+self-test run shows each lock failing on a wrong count. The expected-unsupported
 forms are listed with their reasons. No form waits on a fix and no vector is
 exempt from the count. The vector set includes a curated, pinned subset
 of [SingleStepTests/v20](https://github.com/SingleStepTests/v20), described in

@@ -27,10 +27,11 @@ typedef struct {
 /* Cell counts of the three classes below, locked once here and compared with
  * the gate's own recount. A cell is one (opcode, sub-opcode, register or memory)
  * triple and a form is one (opcode, sub-opcode) pair. Documented: 532 cells over
- * 385 forms. Accepted: 10 cells. Expected unsupported: 104 cells over 59 forms. */
+ * 385 forms. Accepted: 10 cells over 10 forms. Expected unsupported: 104 cells
+ * over 59 forms. */
 enum {
     DOCUMENTED_CELLS = 532, DOCUMENTED_FORMS = 385,
-    ACCEPTED_CELLS = 10,
+    ACCEPTED_CELLS = 10, ACCEPTED_FORMS = 10,
     UNSUPPORTED_CELLS = 104, UNSUPPORTED_FORMS = 59
 };
 

@@ -564,9 +564,21 @@ static bool check_prefixes(awb_machine *machine)
     return passed;
 }
 
+/* The locked cell and form counts of each class (tests/cpu-manifest.h). */
+typedef struct {
+    unsigned documented_cells, documented_forms, accepted_cells, accepted_forms,
+             unsupported_cells, unsupported_forms;
+} locked_counts;
+
+static const locked_counts production_counts = {DOCUMENTED_CELLS, DOCUMENTED_FORMS,
+                                                ACCEPTED_CELLS, ACCEPTED_FORMS,
+                                                UNSUPPORTED_CELLS, UNSUPPORTED_FORMS};
+
 /* Two-way check: what the manifest says runs must run, and nothing else may.
- * The three class counts are recounted here and compared with the locked values. */
-static bool check_coverage(awb_machine *machine, const row_tables *tables, bool production)
+ * The cell and form counts of the three classes are recounted here and compared
+ * with locked, unless locked is NULL (the self-tests that change the tables). */
+static bool check_coverage(awb_machine *machine, const row_tables *tables,
+                           const locked_counts *locked)
 {
     static bool seen[CLASS_UNSUPPORTED + 1][256][SUB_NONE + 1][3], reported[256][SUB_NONE + 1][3];
     unsigned cells[CLASS_UNSUPPORTED + 1] = {0}, forms[CLASS_UNSUPPORTED + 1] = {0}, reports = 0;
@@ -604,28 +616,32 @@ static bool check_coverage(awb_machine *machine, const row_tables *tables, bool 
             if (reports++ < MAX_REPORTS) report_form(opcode, sub, form, problem);
         }
     }
-    if (production) {
-        if (cells[CLASS_DOCUMENTED] != DOCUMENTED_CELLS || forms[CLASS_DOCUMENTED] != DOCUMENTED_FORMS) {
-            coverage_report("manifest has %u documented cells and %u forms, expected %d and %d",
-                            cells[CLASS_DOCUMENTED], forms[CLASS_DOCUMENTED], DOCUMENTED_CELLS,
-                            DOCUMENTED_FORMS);
+    if (locked) {
+        if (cells[CLASS_DOCUMENTED] != locked->documented_cells ||
+            forms[CLASS_DOCUMENTED] != locked->documented_forms) {
+            coverage_report("manifest has %u documented cells and %u forms, expected %u and %u",
+                            cells[CLASS_DOCUMENTED], forms[CLASS_DOCUMENTED],
+                            locked->documented_cells, locked->documented_forms);
             passed = false;
         }
-        if (cells[CLASS_ACCEPTED] != ACCEPTED_CELLS) {
-            coverage_report("manifest has %u accepted cells, expected %d", cells[CLASS_ACCEPTED],
-                            ACCEPTED_CELLS);
+        if (cells[CLASS_ACCEPTED] != locked->accepted_cells ||
+            forms[CLASS_ACCEPTED] != locked->accepted_forms) {
+            coverage_report("manifest has %u accepted cells and %u forms, expected %u and %u",
+                            cells[CLASS_ACCEPTED], forms[CLASS_ACCEPTED],
+                            locked->accepted_cells, locked->accepted_forms);
             passed = false;
         }
-        if (cells[CLASS_UNSUPPORTED] != UNSUPPORTED_CELLS ||
-            forms[CLASS_UNSUPPORTED] != UNSUPPORTED_FORMS) {
+        if (cells[CLASS_UNSUPPORTED] != locked->unsupported_cells ||
+            forms[CLASS_UNSUPPORTED] != locked->unsupported_forms) {
             coverage_report("manifest has %u expected-unsupported cells and %u forms, "
-                            "expected %d and %d", cells[CLASS_UNSUPPORTED],
-                            forms[CLASS_UNSUPPORTED], UNSUPPORTED_CELLS, UNSUPPORTED_FORMS);
+                            "expected %u and %u", cells[CLASS_UNSUPPORTED],
+                            forms[CLASS_UNSUPPORTED], locked->unsupported_cells,
+                            locked->unsupported_forms);
             passed = false;
         }
     }
     passed &= check_prefixes(machine);
-    if (production)
+    if (locked && !coverage_quiet)
         printf("cpu_opcodes: cells: %u documented, %u accepted, %u expected unsupported\n",
                cells[CLASS_DOCUMENTED], cells[CLASS_ACCEPTED], cells[CLASS_UNSUPPORTED]);
     return passed;
@@ -935,7 +951,7 @@ static bool gate_reports_unlisted(awb_machine *machine)
     copy_tables(&copy);
     if (!drop_documented(&copy, 0x40, 0x4f)) return false;
     coverage_quiet = true;
-    bool passed = check_coverage(machine, &copy.tables, false);
+    bool passed = check_coverage(machine, &copy.tables, NULL);
     coverage_quiet = false;
     return !passed && gate_said("opcode 40 /0 mem: unclassified form", "unlisted opcode");
 }
@@ -976,6 +992,33 @@ static bool gate_reports_missing_accepted_aam_vector(void)
     return clean && missing;
 }
 
+/* The locked counts are compared in a run that is not the production one. */
+static bool lock_fails(awb_machine *machine, locked_counts locked, const char *wanted,
+                       const char *what)
+{
+    coverage_quiet = true;
+    bool passed = check_coverage(machine, &production_tables, &locked);
+    coverage_quiet = false;
+    return !passed && gate_said(wanted, what);
+}
+
+static bool gate_reports_wrong_counts(awb_machine *machine)
+{
+    locked_counts wrong = production_counts;
+    wrong.documented_cells += 1;
+    bool documented = lock_fails(machine, wrong, "manifest has 532 documented cells and 385 forms, expected 533 and 385",
+                                 "documented cell count");
+    wrong = production_counts;
+    wrong.accepted_forms += 1;
+    bool accepted = lock_fails(machine, wrong, "manifest has 10 accepted cells and 10 forms, expected 10 and 11",
+                               "accepted form count");
+    wrong = production_counts;
+    wrong.unsupported_forms -= 1;
+    bool unsupported = lock_fails(machine, wrong, "manifest has 104 expected-unsupported cells and 59 forms, expected 104 and 58",
+                                  "expected-unsupported form count");
+    return documented && accepted && unsupported;
+}
+
 /* NOP is listed as expected-unsupported although the core runs it. */
 static bool gate_reports_unsupported_runs(awb_machine *machine)
 {
@@ -987,12 +1030,12 @@ static bool gate_reports_unsupported_runs(awb_machine *machine)
     copy.unsupported[copy.tables.unsupported_count++] =
         (manifest_row){0x90, 0x90, NO_SUB, FORM_NONE, SECOND_ANY, "test row"};
     coverage_quiet = true;
-    bool passed = check_coverage(machine, &copy.tables, false);
+    bool passed = check_coverage(machine, &copy.tables, NULL);
     coverage_quiet = false;
     return !passed && gate_said("opcode 90: unsupported form executes", "unsupported form runs");
 }
 
-enum { SELF_TESTS = 28 };
+enum { SELF_TESTS = 29 };
 
 static int self_test(awb_machine *machine)
 {
@@ -1027,6 +1070,7 @@ static int self_test(awb_machine *machine)
     passed += gate_reports_unlisted(machine);
     passed += gate_reports_missing_vector();
     passed += gate_reports_missing_accepted_aam_vector();
+    passed += gate_reports_wrong_counts(machine);
     passed += gate_reports_unsupported_runs(machine);
     printf("cpu_opcodes_selftest: %u of %u\n", passed, SELF_TESTS);
     return passed == SELF_TESTS ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -1070,7 +1114,7 @@ int main(int argc, char **argv)
     if (testing_harness) {
         status = self_test(machine);
     } else {
-        bool covered = check_coverage(machine, &production_tables, true);
+        bool covered = check_coverage(machine, &production_tables, &production_counts);
         bool registered = check_register();
         status = replay(machine);
         if (!covered || !registered) status = EXIT_FAILURE;
