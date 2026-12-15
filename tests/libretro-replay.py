@@ -182,25 +182,70 @@ def capture(args, firmware_digests, results):
     return 0
 
 
-def compare(expected, definition, result):
-    """One message for each way this script differs from its baseline entry."""
+STREAMS = ("video", "audio", "save")
+STREAM_KEYS = {"video": "video", "audio": "audio", "save": "save_sha256"}
+
+
+def stream_differs(expected, result, stream):
+    """The first differing frame for video and audio, a bool for save, else a falsy value."""
+    key = STREAM_KEYS[stream]
+    if stream == "save":
+        return result[key] != expected[key]
+    return first_difference(expected[key], result[key])
+
+
+def stream_problem(name, stream, frame):
+    if stream == "save":
+        return f"replay mismatch: {name}: save bytes differ"
+    return f"replay mismatch: {name}: {stream} differs first at frame {frame}"
+
+
+def compare(expected, definition, result, corrections, applied):
+    """One message for each way this script differs from its baseline entry.
+
+    A difference is accepted only when a correction names this script and
+    stream and its candidate equals the run exactly."""
     name = expected["name"]
     if result["cart_sha256"] != expected["cart_sha256"]:
         return [f"replay mismatch: {name}: cartridge differs from baseline"]
     problems = []
     if any(definition[key] != expected[key] for key in DEFINITION):
         problems.append(f"replay mismatch: {name}: script definition differs from baseline")
-    for stream in ("video", "audio"):
-        frame = first_difference(expected[stream], result[stream])
-        if frame:
-            problems.append(f"replay mismatch: {name}: {stream} differs first at frame {frame}")
-    if result["save_sha256"] != expected["save_sha256"]:
-        problems.append(f"replay mismatch: {name}: save bytes differ")
+    for stream in STREAMS:
+        difference = stream_differs(expected, result, stream)
+        if not difference:
+            continue
+        correction = corrections.get((name, stream))
+        if correction is None:
+            problems.append(stream_problem(name, stream, difference))
+        elif correction["candidate"] != result[STREAM_KEYS[stream]]:
+            problems.append(f"replay mismatch: {name}: {stream} differs from baseline "
+                            "and the correction candidate does not match")
+        else:
+            applied.append((name, stream))
+            print(f"replay corrected: {name}: {stream}: {correction['reason']}")
     return problems
 
 
-def check(args, firmware_digests, baseline, required, results):
-    problems = []
+def index_corrections(baseline_scripts, corrections):
+    """Maps (script, stream) to its correction, plus a message for each malformed entry."""
+    indexed, problems = {}, []
+    names = {entry["name"] for entry in baseline_scripts}
+    for correction in corrections:
+        name, stream = correction.get("script"), correction.get("stream")
+        if name not in names or stream not in STREAMS:
+            problems.append(f"replay mismatch: {name}: correction names an unknown script or stream")
+        elif not str(correction.get("reason", "")).strip() or "candidate" not in correction:
+            problems.append(f"replay mismatch: {name}: {stream} correction needs a reason and a candidate")
+        elif (name, stream) in indexed:
+            problems.append(f"replay mismatch: {name}: {stream} has two corrections")
+        else:
+            indexed[(name, stream)] = correction
+    return indexed, problems
+
+
+def check(args, firmware_digests, baseline, required, results, corrections, applied):
+    indexed, problems = index_corrections(baseline["scripts"], corrections)
     if firmware_digests != baseline["firmware"]:
         problems.append("replay mismatch: firmware differs from baseline")
     definitions = {definition["name"]: definition for definition in SCRIPTS}
@@ -209,7 +254,11 @@ def check(args, firmware_digests, baseline, required, results):
         if name not in results:
             problems.append(f"replay missing: {name} did not run")
         else:
-            problems += compare(expected, definitions[name], results[name])
+            problems += compare(expected, definitions[name], results[name], indexed, applied)
+            problems += [f"replay mismatch: {name}: {stream} correction is stale"
+                         for stream in STREAMS
+                         if (name, stream) in indexed
+                         and not stream_differs(expected, results[name], stream)]
     listed = {entry["name"] for entry in baseline["scripts"]}
     problems += [f"replay mismatch: {name}: script definition differs from baseline"
                  for name, definition in definitions.items()
@@ -220,19 +269,35 @@ def check(args, firmware_digests, baseline, required, results):
         print(problem, file=sys.stderr)
     if problems:
         return 1
-    print(f"replay: {len(required)} scripts match baseline {baseline['baseline_commit']}")
+    suffix = f" with {len(applied)} corrections" if applied else ""
+    print(f"replay: {len(required)} scripts match baseline {baseline['baseline_commit']}{suffix}")
     return 0
 
 
-def perturb(required, stream):
-    """Alters one expected value in the loaded copy; the file is not written."""
-    name = {"audio": "diag-landscape-direct", "save": "sram-write"}[stream]
+PERTURB_NAMES = {"audio": "diag-landscape-direct", "save": "sram-write",
+                 "stale-correction": "diag-landscape-direct",
+                 "wrong-correction": "diag-landscape-direct",
+                 "accepted-correction": "diag-landscape-direct"}
+
+
+def perturb(required, kind, corrections):
+    """Alters one expected value or injects one correction in the loaded copy;
+    the baseline file is not written."""
+    name = PERTURB_NAMES[kind]
     entry = next((entry for entry in required if entry["name"] == name), None)
-    require(entry is not None, f"--perturb {stream} needs {name} in the selected set")
-    if stream == "audio":
-        entry["audio"][0][1] = "0" * 16
-    else:
+    require(entry is not None, f"--perturb {kind} needs {name} in the selected set")
+    if kind == "save":
         entry["save_sha256"] = "0" * 64
+        return
+    if kind == "stale-correction":
+        # The baseline still matches the run, so this correction has nothing to correct.
+        corrections.append({"script": name, "stream": "audio", "reason": "self-test",
+                            "candidate": [[1, "0" * 16]]})
+        return
+    entry["audio"][0][1] = "0" * 16
+    if kind == "wrong-correction":
+        corrections.append({"script": name, "stream": "audio", "reason": "self-test",
+                            "candidate": [[1, "1" * 16]]})
 
 
 def parse_arguments():
@@ -250,8 +315,8 @@ def parse_arguments():
     parser.add_argument("--commit", help="source commit of the captured core")
     parser.add_argument("--drop", metavar="NAME", choices=[entry["name"] for entry in SCRIPTS],
                         help="self-test: do not run this script but still require it")
-    parser.add_argument("--perturb", choices=("audio", "save"),
-                        help="self-test: alter one expected digest")
+    parser.add_argument("--perturb", choices=tuple(PERTURB_NAMES),
+                        help="self-test: alter one expected digest or inject a correction")
     args = parser.parse_args()
     if bool(args.capture) != bool(args.commit):
         parser.error("--capture and --commit go together")
@@ -268,20 +333,33 @@ def main():
     firmware = {"aswan": args.aswan, "sphinx": args.sphinx}
     firmware_digests = {f"{name}_sha256": digest(path.read_bytes())
                         for name, path in firmware.items()}
+    corrections = []
     if args.capture:
         selected, baseline, required = SCRIPTS, None, []
     else:
         baseline = json.loads(args.baseline.read_text())
+        corrections = list(baseline.get("corrections", []))
         required = [entry for entry in baseline["scripts"] if args.set in ("all", entry["set"])]
         if args.perturb:
-            perturb(required, args.perturb)
+            perturb(required, args.perturb, corrections)
         names = {entry["name"] for entry in required} - {args.drop}
         selected = [definition for definition in SCRIPTS if definition["name"] in names]
     with tempfile.TemporaryDirectory(prefix="awebird-replay-") as folder:
         results = run_all(args, firmware, selected, Path(folder))
     if args.capture:
         return capture(args, firmware_digests, results)
-    return check(args, firmware_digests, baseline, required, results)
+    applied = []
+    if args.perturb == "accepted-correction" and "diag-landscape-direct" in results:
+        # The candidate is the run itself, so the correction must be accepted.
+        corrections.append({"script": "diag-landscape-direct", "stream": "audio",
+                            "reason": "self-test", "candidate": results["diag-landscape-direct"]["audio"]})
+    status = check(args, firmware_digests, baseline, required, results, corrections, applied)
+    if args.perturb == "accepted-correction" and (
+            status != 0 or ("diag-landscape-direct", "audio") not in applied):
+        print("replay mismatch: accepted-correction self-test did not apply the correction",
+              file=sys.stderr)
+        return 1
+    return status
 
 
 if __name__ == "__main__":
