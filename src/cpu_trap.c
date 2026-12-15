@@ -12,3 +12,16 @@ void awb_cpu_enter_vector(awb_machine *m, unsigned vector)
     m->cpu.halted = false;
     m->cpu.irq_inhibit = false;
 }
+
+/* Takes the highest-numbered pending hardware interrupt when IF is set and no
+ * interrupt-inhibiting instruction has just run. Returns its 32 clocks, or 0
+ * when nothing is taken. */
+unsigned awb_cpu_take_pending(awb_machine *m)
+{
+    unsigned pending = m->ports[0xb2] & m->ports[0xb4];
+    if (!pending || !(m->cpu.flags & FLAG_IF) || m->cpu.irq_inhibit) return 0;
+    unsigned index = 7;
+    while ((pending & (1u << index)) == 0) --index;
+    awb_cpu_enter_vector(m, m->ports[0xb0] | index);
+    return 32;
+}

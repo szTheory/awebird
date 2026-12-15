@@ -58,4 +58,8 @@ static inline void awb_cpu_restore_flags(awb_cpu *cpu, uint16_t word)
  * the return address. */
 void awb_cpu_enter_vector(awb_machine *machine, unsigned vector);
 
+/* Hardware interrupt acceptance: highest set bit of ports B2 and B4 together,
+ * vector (port B0 | bit). Returns 32 when taken, 0 when not. */
+unsigned awb_cpu_take_pending(awb_machine *machine);
+
 #endif

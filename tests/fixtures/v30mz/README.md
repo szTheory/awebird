@@ -67,6 +67,13 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/hlt-if0-stays-halted` | `F4` with IF clear halts; an IRQ line raised afterwards changes nothing: IP stays `0101`, SP is unchanged, nothing is written and each step costs one clock. | Encoding: manual Table A-1. The behavior is the project's current one, held on purpose (see below). | LOW as a statement about hardware |
 | `seq/hlt-if1-irq-wakes` | `F4` with IF set, then an IRQ line: one step enters vector `23` with IP `0101` and CS `1000` stacked, 32 clocks, halted cleared, IF and TF clear. The stacked flags word is compared masked here; its exact image is asserted by `seq/irq-entry-image`. | Encoding: manual Table A-1. Entry sequence: manual p.57. | MEDIUM |
 | `seq/hlt-if1-iret-resumes` | The same with a handler of one `CF` (IRET): the program resumes at `0101`, runs the NOP and ends at `0102` with IF set. | Encoding: manual Table A-1. Return: 8086 family. | MEDIUM |
+| `seq/irq-entry-image` | A hardware IRQ with stored flags `0202` pushes the flag image `F202` (bytes `02 F2`), then CS and IP, clears IF and TF, costs 32 clocks and loads vector `23`. | Image: manual Figure 3-1. Entry sequence and clocks: manual p.57 and Table 5-1. | HIGH for the image, MEDIUM for the order |
+| `seq/irq-vector-index` | Status and enable `05` enter vector `22` (the highest set bit wins), entry at `00088`. | Existing core rule; vector number is base OR bit. | MEDIUM |
+| `seq/iret-pushf-image` | IRET pops flags `F0FF`; a following PUSHF pushes exactly `F0D7` (bytes `D7 F0`). | Image and writable mask `0FD5`: manual Figure 3-1. | MEDIUM |
+| `seq/popf-pushf-image` | POPF of `F0FF` then PUSHF pushes exactly `F0D7`. | As above. | MEDIUM |
+| `seq/popf-raw-flags`, `seq/popf-raw-flags-bit1` | After POPF the stored flags word is `(word & 0FD5) \| 2`: `00D7` for `F0FF`, `0002` for `0000`. Checked on the raw stored word, because every other observer masks it. | Manual Figure 3-1 and the project flag decisions. | MEDIUM |
+| `seq/iret-raw-flags`, `seq/iret-raw-flags-bit1` | The same two raw expectations after IRET. | As above. | MEDIUM |
+| `seq/irq-then-iret` | A hardware entry, a handler of one IRET, and a return to the saved IP with IF set, 10 clocks for the IRET. | Encoding and clocks: manual Table A-1. | MEDIUM |
 
 ## HLT with interrupts disabled (INT-06)
 

@@ -230,21 +230,6 @@ static bool shift(awb_machine *m, operand op, bool word, unsigned count)
     return true;
 }
 
-static unsigned interrupt(awb_machine *m, unsigned pending)
-{
-    unsigned index = 7;
-    while ((pending & (1u << index)) == 0) --index;
-    uint16_t vector = (uint16_t)((m->ports[0xb0] | index) * 4);
-    push(m, m->cpu.flags);
-    push(m, m->cpu.cs);
-    push(m, m->cpu.ip);
-    m->cpu.flags &= (uint16_t)~(FLAG_IF | FLAG_TF);
-    m->cpu.ip = read_word(m, 0, vector);
-    m->cpu.cs = read_word(m, 0, (uint16_t)(vector + 2));
-    m->cpu.halted = false;
-    return 32;
-}
-
 static void jump_relative(awb_cpu *cpu, unsigned displacement)
 {
     cpu->ip = (uint16_t)(cpu->ip + displacement - (displacement & 0x80 ? 256 : 0));
@@ -573,7 +558,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0xcf:
         cpu->ip = pop(m);
         cpu->cs = pop(m);
-        cpu->flags = pop(m);
+        awb_cpu_restore_flags(cpu, pop(m));
         return 10;
     case 0xc0: case 0xc1: case 0xd0: case 0xd1: case 0xd2: case 0xd3:
         op = decode(m, segment_override);
@@ -717,9 +702,8 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
 unsigned awb_cpu_step(awb_machine *m)
 {
     awb_cpu *cpu = &m->cpu;
-    unsigned pending = m->ports[0xb2] & m->ports[0xb4];
-    if (pending && (cpu->flags & FLAG_IF) && !cpu->irq_inhibit)
-        return interrupt(m, pending);
+    unsigned taken = awb_cpu_take_pending(m);
+    if (taken) return taken;
     cpu->irq_inhibit = false;
     if (cpu->halted) return 1;
 
