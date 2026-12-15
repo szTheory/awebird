@@ -34,13 +34,18 @@ GLYPHS = {
     "R": (30, 17, 17, 30, 20, 18, 17),
     "E": (31, 16, 16, 30, 16, 16, 31),
     "K": (17, 18, 20, 24, 20, 18, 17),
+    "V": (17, 17, 17, 17, 17, 10, 4),
 }
 GLYPH_TILES = {letter: index for index, letter in enumerate(GLYPHS, 1)}
 SCREEN_MAP = 0x0800
-LABEL_COLUMN, STATUS_COLUMN = 2, 16
 REVERSED = 1 << 9  # Palette 1.
-# Screen order is fixed. Both hosts read row i at tile row 1 + i.
-ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap")
+# Screen order is fixed. Rows fill two columns: row i sits in column i // ROWS_PER_COLUMN
+# at line i % ROWS_PER_COLUMN, its label at tile column 1 + 14 * column (at most eight
+# characters) and its status word at tile column 10 + 14 * column, on tile row 1 + line.
+# Both hosts and tests/instruction-rows.py repeat this rule.
+ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
+         "das")
+ROWS_PER_COLUMN = (len(ORDER) + 1) // 2
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
 # The vector 1 handler counts its entries and keeps the stacked IP.
@@ -113,15 +118,17 @@ class Row(Program):
                 self.store(address, attributes | GLYPH_TILES[letter])
 
     def report(self, name, check):
-        row = 1 + ORDER.index(name)
-        self.write(row, LABEL_COLUMN, name.upper().replace("-", " "))
+        position = ORDER.index(name)
+        row, column = 1 + position % ROWS_PER_COLUMN, position // ROWS_PER_COLUMN
+        label_column, status_column = 1 + 14 * column, 10 + 14 * column
+        self.write(row, label_column, name.upper().replace("-", " "))
         check(self)
-        self.write(row, STATUS_COLUMN, "PASS")
+        self.write(row, status_column, "PASS")
         done = self.jump_forward(0xEB)
         for at in self.failures:
             self.land(at)
         self.failures.clear()
-        self.write(row, STATUS_COLUMN, "FAIL", REVERSED)
+        self.write(row, status_column, "FAIL", REVERSED)
         self.land(done)
 
 
@@ -278,11 +285,22 @@ def check_popf(p):
     p.require_ax(0xF002)
 
 
+def check_das(p):
+    # hand/das-9a-af: AL 9Ah with AF set and CF clear gives AL 34h, CF and AF set, OF set.
+    p.emit(0xB4, 0x10, 0x9E)  # mov ah, 10h; sahf: AF set, CF PF ZF SF clear
+    p.emit(0xB0, 0x9A, 0x2F)  # mov al, 9ah; das
+    p.fail_if(JNO)  # OF is set by this input
+    p.emit(0x9F)  # lahf, before a compare rewrites the flags
+    p.require_al(0x34)
+    p.require_ah(0x13)
+
+
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
     "int3": check_int3, "pushf": check_pushf, "popf": check_popf, "int-n": check_int_n,
     "into": check_into, "rep": check_rep, "lock": check_lock, "trap": check_trap,
+    "das": check_das,
 }
 
 

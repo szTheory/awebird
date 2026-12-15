@@ -46,6 +46,13 @@ if(BUILD_TESTING)
     add_test(NAME libretro_instructions COMMAND Python3::Interpreter -B
       "${PROJECT_SOURCE_DIR}/tests/libretro-instructions.py" "$<TARGET_FILE:awebird_libretro>"
       "${AWB_METIS_FIRMWARE}" "${instructions_cart}" "${instructions_broken}" ${instructions_broken_row})
+    foreach(row IN LISTS instructions_new_rows)
+      string(REPLACE "-" "_" row_id "${row}")
+      add_test(NAME libretro_instructions_row_${row_id} COMMAND Python3::Interpreter -B
+        "${PROJECT_SOURCE_DIR}/tests/libretro-instructions.py" "$<TARGET_FILE:awebird_libretro>"
+        "${AWB_METIS_FIRMWARE}" "${instructions_cart}"
+        "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions-broken-${row}.ws" ${row})
+    endforeach()
   endif()
   if(AWB_CHIPS1_FIXTURE)
     if(NOT AWB_METIS_FIRMWARE)

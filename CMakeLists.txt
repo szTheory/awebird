@@ -216,6 +216,8 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
   target_link_libraries(awebird-open-firmware PRIVATE awebird)
   add_dependencies(awebird-open-firmware diagnostic_cartridges)
   awb_warnings(awebird-open-firmware)
+  # Rows after the first sixteen in tools/generate-instructions.py ORDER, in order.
+  set(instructions_new_rows das)
   set(AWB_METIS_FIRMWARE "" CACHE FILEPATH "Stock pinned Metis ASWAN 4 KiB firmware")
   if(AWB_METIS_FIRMWARE)
     file(SHA256 "${AWB_METIS_FIRMWARE}" metis_sha256)
@@ -225,6 +227,7 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
     add_test(NAME metis_boot COMMAND awebird-open-firmware "${AWB_METIS_FIRMWARE}" "${landscape}")
 
     # One PASS row per instruction. The broken cart inverts one row's expectation.
+    # Rows added after the first sixteen each get their own broken cart and tests.
     set(instructions_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions.ws")
     set(instructions_broken "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions-broken.ws")
     set(instructions_broken_row xlat)
@@ -236,13 +239,29 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
       DEPENDS tools/generate-instructions.py tools/wonderswan_rom.py VERBATIM)
     add_custom_target(instruction_cartridges ALL
       DEPENDS "${instructions_cart}" "${instructions_broken}")
+    set(instruction_row_carts "")
+    foreach(row IN LISTS instructions_new_rows)
+      string(REPLACE "-" "_" row_id "${row}")
+      set(row_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions-broken-${row}.ws")
+      add_custom_command(OUTPUT "${row_cart}"
+        COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-instructions.py"
+          "${row_cart}" --expect-wrong ${row}
+        DEPENDS tools/generate-instructions.py tools/wonderswan_rom.py VERBATIM)
+      list(APPEND instruction_row_carts "${row_cart}")
+    endforeach()
+    add_custom_target(instruction_row_cartridges ALL DEPENDS ${instruction_row_carts})
     add_executable(awebird-instruction-stub tests/instruction-stub.c libretro/sha256.c)
     target_include_directories(awebird-instruction-stub PRIVATE libretro)
     target_link_libraries(awebird-instruction-stub PRIVATE awebird)
-    add_dependencies(awebird-instruction-stub instruction_cartridges)
+    add_dependencies(awebird-instruction-stub instruction_cartridges instruction_row_cartridges)
     awb_warnings(awebird-instruction-stub)
     add_test(NAME instructions_metis COMMAND awebird-instruction-stub "${AWB_METIS_FIRMWARE}"
       "${instructions_cart}" "${instructions_broken}" ${instructions_broken_row})
+    foreach(row IN LISTS instructions_new_rows)
+      string(REPLACE "-" "_" row_id "${row}")
+      add_test(NAME instructions_row_${row_id} COMMAND awebird-instruction-stub "${AWB_METIS_FIRMWARE}"
+        "${instructions_cart}" "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions-broken-${row}.ws" ${row})
+    endforeach()
 
     if(UNIX)
       add_test(NAME sram_restart COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/sram-restart.py"

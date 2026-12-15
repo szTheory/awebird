@@ -12,11 +12,12 @@ from libretro_frontend import Frontend, monochrome_raster
 
 WIDTH, HEIGHT = 224, 144
 RUN_FRAMES = 24
-STATUS_X = 128
 METIS_SHA256 = "7a091071403e97679c8a274441403194f666c9829e95f0e7940220d1f518ad45"
-# Screen order is fixed by tools/generate-instructions.py.
+# Screen order and the two-column layout are fixed by tools/generate-instructions.py.
 ROWS = {name: position for position, name in enumerate(
-    ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap"))}
+    ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
+     "das"))}
+ROWS_PER_COLUMN = (len(ROWS) + 1) // 2
 
 
 def require(condition, message):
@@ -45,7 +46,8 @@ def boot(core, firmware, cart):
 
 def read_row(pixels, position):
     """PASS is drawn in palette 0 and FAIL in the reversed palette 1."""
-    at = 8 * (1 + position) * WIDTH + STATUS_X
+    line, column = position % ROWS_PER_COLUMN, position // ROWS_PER_COLUMN
+    at = 8 * (1 + line) * WIDTH + 8 * (10 + 14 * column)
     return {(255, 0): "PASS", (0, 255): "FAIL"}.get((pixels[at], pixels[at + 1]), "nothing")
 
 
