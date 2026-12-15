@@ -669,7 +669,8 @@ static void mark_cell(const cpu_vector *vector)
 
 /* A documented or accepted cell that runs needs a behavior check, not only a
  * probe. */
-static bool check_cell_vectors(const row_tables *tables, const checked_cells *checked)
+/* checked is not const-qualified: a pointer to a const array is not compatible in ISO C. */
+static bool check_cell_vectors(const row_tables *tables, checked_cells *checked)
 {
     static bool reported[256][SUB_NONE + 1][3];
     unsigned reports = 0;
