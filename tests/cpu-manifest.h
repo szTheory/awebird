@@ -187,7 +187,7 @@ static const struct {
     {0x6c, 0x6f, 0, "block I/O"},
     {0x82, 0x82, 0, "byte immediate group alias"},
     {0x8f, 0x8f, 0, "POP r/m16"},
-    {0x9b, 0x9d, 0, "POLL, PUSH PSW and POP PSW"},
+    {0x9b, 0x9b, 0, "POLL"},
     {0xc8, 0xc8, 0, "PREPARE"},
     {0xcd, 0xce, 0, "software interrupts"},
     {0xd4, 0xd5, 0, "BCD multiply and divide adjusts"},

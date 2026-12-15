@@ -47,6 +47,12 @@ static inline uint16_t awb_cpu_flags_image(const awb_cpu *cpu)
     return (uint16_t)((cpu->flags & FLAG_WRITABLE) | FLAG_FIXED_IMAGE);
 }
 
+/* POPF and IRET store only the writable bits; the rest of the word is dropped. */
+static inline void awb_cpu_restore_flags(awb_cpu *cpu, uint16_t word)
+{
+    cpu->flags = (uint16_t)((word & FLAG_WRITABLE) | 0x0002);
+}
+
 /* Pushes the flag image, clears IF and TF, pushes CS and IP, then loads IP and
  * CS from the table at 0000:(vector * 4). The caller has already set cpu->ip to
  * the return address. */

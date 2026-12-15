@@ -45,6 +45,8 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/shl-cl2-of` | For a count above one, OF is CF xor the top bit of the result. AF is masked. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
 | `hand/push-sp` | PUSH SP stores the value SP has after the decrement. | Encoding: manual. Stored value: WSCpuTest. | MEDIUM |
 | `hand/int3` | `CC` enters vector 3: it pushes the flag image `F603` (stored `0603`), CS and the IP after the instruction, clears IF and TF, then loads IP and CS from 0000:000C. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
+| `hand/pushf` | PUSHF pushes `F003` as bytes `03 F0` for a stored word `0003`: bits 15-12 and bit 1 come from the image, whatever the stored word holds. | Encoding and clocks: manual Table A-1. Image: manual Figure 3-1. | HIGH for the image |
+| `hand/popf` | POPF of `0CD5` stores CF, PF, AF, ZF, SF, DF and OF and leaves SP two higher. The fixed bits are not taken from the word. | Encoding and clocks: manual Table A-1. Writable mask `0FD5`: manual Figure 3-1. | HIGH for the image, MEDIUM for the filter |
 
 ## Pending fixes
 

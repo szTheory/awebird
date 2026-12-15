@@ -25,8 +25,10 @@ GLYPHS = {
     "M": (17, 27, 21, 21, 17, 17, 17),
     "N": (17, 25, 25, 21, 19, 19, 17),
     "P": (30, 17, 17, 30, 16, 16, 16),
+    "O": (14, 17, 17, 17, 17, 17, 14),
     "S": (15, 16, 16, 14, 1, 1, 30),
     "T": (31, 4, 4, 4, 4, 4, 4),
+    "U": (17, 17, 17, 17, 17, 17, 14),
     "W": (17, 17, 17, 21, 21, 27, 17),
     "X": (17, 17, 10, 4, 10, 17, 17),
 }
@@ -35,7 +37,7 @@ SCREEN_MAP = 0x0800
 LABEL_COLUMN, STATUS_COLUMN = 2, 16
 REVERSED = 1 << 9  # Palette 1.
 # Screen order is fixed. Both hosts read row i at tile row 1 + i.
-ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3")
+ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf")
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
 
@@ -191,10 +193,25 @@ def check_int3(p):
     p.require_ax(0xF002)
 
 
+def check_pushf(p):
+    p.emit(0x31, 0xC0, 0xF9)  # xor ax, ax; stc: CF, PF and ZF set, IF TF DF OF clear
+    p.emit(0x9C, 0x58)  # pushf; pop ax
+    p.require_ax(0xF047)
+
+
+def check_popf(p):
+    p.word(0x68, 0x08FF)  # push 0x08ff
+    p.emit(0x9D, 0x9C, 0x58)  # popf; pushf; pop ax
+    p.require_ax(0xF8D7)  # bits 3 and 5 drop, bit 1 and 15-12 come from the image
+    p.word(0x68, 0x0000)
+    p.emit(0x9D, 0x9C, 0x58)
+    p.require_ax(0xF002)
+
+
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
-    "int3": check_int3,
+    "int3": check_int3, "pushf": check_pushf, "popf": check_popf,
 }
 
 

@@ -514,6 +514,8 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0x99: /* CWD */
         r[DX] = r[AX] & 0x8000u ? 0xffffu : 0u;
         return 1;
+    case 0x9c: push(m, awb_cpu_flags_image(cpu)); return 2; /* PUSHF */
+    case 0x9d: awb_cpu_restore_flags(cpu, pop(m)); return 3; /* POPF */
     case 0x9e: /* SAHF: only SF, ZF, AF, PF and CF come from AH. */
         cpu->flags = (uint16_t)((cpu->flags & ~0x00d5u) | (reg_byte(cpu, 4) & 0xd5u));
         return 4;
