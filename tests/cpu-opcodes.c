@@ -835,8 +835,8 @@ static bool is_hand_row(const mask_row *row)
 static bool parse_stem(const char *id, unsigned *opcode, unsigned *sub)
 {
     char *end;
-    char digits[3] = {id[0], id[1] ? id[1] : '\0', '\0'};
-    if (!digits[0] || !digits[1]) return false;
+    if (!id[0] || !id[1]) return false;
+    char digits[3] = {id[0], id[1], '\0'};
     unsigned long value = strtoul(digits, &end, 16);
     if (*end) return false;
     *opcode = (unsigned)value;
@@ -866,7 +866,7 @@ static void register_report(unsigned *problems, const char *format, ...)
     va_start(arguments, format);
     vsnprintf(line, sizeof(line), format, arguments);
     va_end(arguments);
-    if (!*problems) memcpy(register_problem, line, sizeof(line));
+    if (!*problems) snprintf(register_problem, sizeof(register_problem), "%s", line);
     if ((*problems)++ < MAX_REPORTS && !register_quiet) fprintf(stderr, "cpu_opcodes: %s\n", line);
 }
 
