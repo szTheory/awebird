@@ -245,14 +245,45 @@ Chips1 and Wondersnake cartridges when both fixtures are configured. A
 close-out run can configure with `-DAWB_REQUIRE_OPEN_REPLAY=ON` to make a
 missing firmware image or fixture a configure error instead of a skipped test.
 
+The same test also runs sequence vectors: multi-step cases with IRQ lines,
+clock checks and a check of the raw stored flags word, described in
+[the vector README](tests/fixtures/v30mz/README.md). They cover the flag
+word, the interrupt entry, the inhibit windows and the single-step trap. The
+pending list now holds only forms that belong to later phases. `cpu_<name>_rejected`
+tests build the CPU with one defect each, such as a dropped or no-op opcode, an
+unfiltered POPF or IRET store, a closed inhibit window, a trap that is never
+taken or taken in the wrong order, or an HLT that wakes with interrupts
+disabled. Each must fail with a message that names the opcode or the sequence.
+
 With pinned Metis configured, the build also generates `awebird-instructions.ws`.
-It is a boot stub that runs `CBW`, `CWD`, `XLAT`, `CMC`, `STC`, `SAHF`, `LAHF`
-and `IN AX,DX` and draws one PASS or FAIL row for each. `instructions_metis`
+It is a boot stub that runs sixteen instructions or behaviors: `CBW`, `CWD`,
+`XLAT`, `CMC`, `STC`, `SAHF`, `LAHF`, `IN AX,DX`, `INT3`, `PUSHF`, `POPF`,
+`INT n`, `INTO`, `REP` before a non-string instruction, `LOCK` and the
+single-step trap. It draws one PASS or FAIL row for each. `instructions_metis`
 boots it through the public API, and `libretro_instructions` boots it through
 the libretro core. Both also boot a second cartridge with one wrong
 expectation and require FAIL on exactly that row. The hosts are a headless
 Metis boot and a headless libretro frontend. No hardware, Steam Deck or
 RetroArch run was made for these checks.
+
+### Behavior changes
+
+This section is the release-notes record of the CPU changes in this phase.
+
+- Hardware interrupts now enter through the same vector entry as software
+  interrupts and push the V30MZ flag image, with bits 15-12 and bit 1 set. The
+  stack bytes of a hardware interrupt therefore differ from v1.7: a stored flags
+  word of 0x0202 is now pushed as 0xF202.
+- `POPF` and `IRET` store only the writable flag bits.
+- `STI`, `POPF` and `IRET` delay the next interrupt by one instruction only
+  when they set IF from clear to set.
+- The single-step trap now exists: with TF set, the instruction after the one
+  that set it is followed by vector 1.
+- `HLT` with interrupts disabled keeps its behavior. The open question is
+  recorded in [the vector README](tests/fixtures/v30mz/README.md).
+- The native profile `behavior_revision` stays 1, so `build_id` is the only
+  signal of these changes. A consumer that keys on `behavior_revision` alone
+  cannot see them.
 
 ## License
 
