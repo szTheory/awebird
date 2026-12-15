@@ -23,3 +23,93 @@ void awb_cpu_daa(awb_cpu *cpu)
     if (adjust_high) cpu->flags |= FLAG_CF;
     cpu->r[AX] = (uint16_t)((cpu->r[AX] & 0xff00u) | value);
 }
+
+uint16_t awb_cpu_add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,
+                         bool subtract, unsigned carry)
+{
+    uint32_t mask = (uint32_t)sign * 2 - 1;
+    uint32_t rhs = (uint32_t)b + carry;
+    uint32_t full = subtract ? (uint32_t)a - rhs : (uint32_t)a + rhs;
+    uint16_t value = (uint16_t)(full & mask);
+    awb_cpu_logic_flags(cpu, value, sign);
+    if (subtract ? a < rhs : full > mask) cpu->flags |= FLAG_CF;
+    if ((a ^ b ^ value) & 0x10) cpu->flags |= FLAG_AF;
+    if (((a ^ b) & sign) == (subtract ? sign : 0) && ((a ^ value) & sign))
+        cpu->flags |= FLAG_OF;
+    return value;
+}
+
+uint16_t awb_cpu_alu(awb_cpu *cpu, unsigned operation, uint16_t lhs, uint16_t rhs,
+                     uint16_t sign)
+{
+    unsigned carry = (cpu->flags & FLAG_CF) != 0;
+    uint16_t result;
+    switch (operation) {
+    case 0: return awb_cpu_add_sub(cpu, lhs, rhs, sign, false, 0);
+    case 2: return awb_cpu_add_sub(cpu, lhs, rhs, sign, false, carry);
+    case 3: return awb_cpu_add_sub(cpu, lhs, rhs, sign, true, carry);
+    case 5: case 7: return awb_cpu_add_sub(cpu, lhs, rhs, sign, true, 0);
+    case 1: result = lhs | rhs; break;
+    case 4: result = lhs & rhs; break;
+    default: result = lhs ^ rhs; break;
+    }
+    awb_cpu_logic_flags(cpu, result, sign);
+    return result;
+}
+
+int32_t awb_cpu_signed_value(uint16_t value, unsigned sign)
+{
+    return (int32_t)value - (value & sign ? (int32_t)sign * 2 : 0);
+}
+
+void awb_cpu_multiply_flags(awb_cpu *cpu, bool overflow)
+{
+    cpu->flags &= (uint16_t)~(FLAG_CF | FLAG_OF);
+    if (overflow) cpu->flags |= FLAG_CF | FLAG_OF;
+}
+
+uint16_t awb_cpu_shift(awb_cpu *cpu, unsigned operation, bool word, uint16_t value,
+                       unsigned count)
+{
+    unsigned top = word ? 0x8000 : 0x80;
+    unsigned mask = top * 2 - 1;
+    unsigned result = value;
+    bool carry = (cpu->flags & FLAG_CF) != 0;
+    unsigned shifts = count & 31;
+    bool left = operation == 0 || operation == 2 || operation == 4;
+
+    for (unsigned i = 0; i < shifts; ++i) {
+        bool carry_in = carry;
+        if (left) {
+            carry = (result & top) != 0;
+            result = (result << 1) & mask;
+            if ((operation == 0 && carry) || (operation == 2 && carry_in)) result |= 1;
+        } else {
+            bool sign = (result & top) != 0;
+            carry = (result & 1) != 0;
+            result >>= 1;
+            if ((operation == 1 && carry) || (operation == 3 && carry_in) ||
+                (operation == 7 && sign)) result |= top;
+        }
+    }
+
+    uint16_t flags = cpu->flags;
+    if (operation >= 4) {
+        /* V30MZ updates SZP and writes back even when the count masks to zero. */
+        awb_cpu_logic_flags(cpu, result, top);
+        if (!shifts) cpu->flags |= flags & FLAG_AF;
+    }
+    if (shifts) {
+        cpu->flags = (uint16_t)((cpu->flags & ~FLAG_CF) | (carry ? FLAG_CF : 0));
+    } else {
+        cpu->flags |= flags & FLAG_CF;
+    }
+    if (shifts == 1) {
+        bool overflow = ((result & top) != 0) !=
+                        (left ? carry : (result & (top >> 1)) != 0);
+        cpu->flags = (uint16_t)((cpu->flags & ~FLAG_OF) | (overflow ? FLAG_OF : 0));
+    } else {
+        cpu->flags |= flags & FLAG_OF;
+    }
+    return (uint16_t)result;
+}

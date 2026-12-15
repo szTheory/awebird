@@ -90,50 +90,6 @@ static void write_word_operand(awb_machine *m, operand op, uint16_t value)
     else write_word(m, op.segment, op.offset, value);
 }
 
-static uint16_t add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,
-                        bool subtract, unsigned carry)
-{
-    uint32_t mask = (uint32_t)sign * 2 - 1;
-    uint32_t rhs = (uint32_t)b + carry;
-    uint32_t full = subtract ? (uint32_t)a - rhs : (uint32_t)a + rhs;
-    uint16_t value = (uint16_t)(full & mask);
-    awb_cpu_logic_flags(cpu, value, sign);
-    if (subtract ? a < rhs : full > mask) cpu->flags |= FLAG_CF;
-    if ((a ^ b ^ value) & 0x10) cpu->flags |= FLAG_AF;
-    if (((a ^ b) & sign) == (subtract ? sign : 0) && ((a ^ value) & sign))
-        cpu->flags |= FLAG_OF;
-    return value;
-}
-
-static uint16_t alu(awb_cpu *cpu, unsigned operation, uint16_t lhs, uint16_t rhs,
-                    uint16_t sign)
-{
-    unsigned carry = (cpu->flags & FLAG_CF) != 0;
-    uint16_t result;
-    switch (operation) {
-    case 0: return add_sub(cpu, lhs, rhs, sign, false, 0);
-    case 2: return add_sub(cpu, lhs, rhs, sign, false, carry);
-    case 3: return add_sub(cpu, lhs, rhs, sign, true, carry);
-    case 5: case 7: return add_sub(cpu, lhs, rhs, sign, true, 0);
-    case 1: result = lhs | rhs; break;
-    case 4: result = lhs & rhs; break;
-    default: result = lhs ^ rhs; break;
-    }
-    awb_cpu_logic_flags(cpu, result, sign);
-    return result;
-}
-
-static int32_t signed_value(uint16_t value, unsigned sign)
-{
-    return (int32_t)value - (value & sign ? (int32_t)sign * 2 : 0);
-}
-
-static void multiply_flags(awb_cpu *cpu, bool overflow)
-{
-    cpu->flags &= (uint16_t)~(FLAG_CF | FLAG_OF);
-    if (overflow) cpu->flags |= FLAG_CF | FLAG_OF;
-}
-
 static unsigned alu_instruction(awb_machine *m, unsigned opcode, int32_t segment_override)
 {
     awb_cpu *cpu = &m->cpu;
@@ -144,7 +100,7 @@ static unsigned alu_instruction(awb_machine *m, unsigned opcode, int32_t segment
     if (form >= 4) {
         uint16_t lhs = word ? cpu->r[AX] : reg_byte(cpu, 0);
         uint16_t rhs = word ? fetch_word(m) : fetch_byte(m);
-        uint16_t result = alu(cpu, operation, lhs, rhs, sign);
+        uint16_t result = awb_cpu_alu(cpu, operation, lhs, rhs, sign);
         if (operation != 7) {
             if (word) cpu->r[AX] = result;
             else set_reg_byte(cpu, 0, (uint8_t)result);
@@ -156,7 +112,7 @@ static unsigned alu_instruction(awb_machine *m, unsigned opcode, int32_t segment
     uint16_t reg = word ? cpu->r[op.field] : reg_byte(cpu, op.field);
     uint16_t rm = word ? read_word_operand(m, op) : read_byte_operand(m, op);
     bool to_reg = (form & 2u) != 0;
-    uint16_t result = alu(cpu, operation, to_reg ? reg : rm, to_reg ? rm : reg, sign);
+    uint16_t result = awb_cpu_alu(cpu, operation, to_reg ? reg : rm, to_reg ? rm : reg, sign);
     if (operation != 7) {
         if (to_reg) {
             if (word) cpu->r[op.field] = result;
@@ -174,49 +130,9 @@ static unsigned alu_instruction(awb_machine *m, unsigned opcode, int32_t segment
 static bool shift(awb_machine *m, operand op, bool word, unsigned count)
 {
     if (op.field == 6) return false;
-    awb_cpu *cpu = &m->cpu;
-    unsigned top = word ? 0x8000 : 0x80;
-    unsigned mask = top * 2 - 1;
-    unsigned result = word ? read_word_operand(m, op) : read_byte_operand(m, op);
-    bool carry = (cpu->flags & FLAG_CF) != 0;
-    unsigned shifts = count & 31;
-    bool left = op.field == 0 || op.field == 2 || op.field == 4;
-
-    for (unsigned i = 0; i < shifts; ++i) {
-        bool carry_in = carry;
-        if (left) {
-            carry = (result & top) != 0;
-            result = (result << 1) & mask;
-            if ((op.field == 0 && carry) || (op.field == 2 && carry_in)) result |= 1;
-        } else {
-            bool sign = (result & top) != 0;
-            carry = (result & 1) != 0;
-            result >>= 1;
-            if ((op.field == 1 && carry) || (op.field == 3 && carry_in) ||
-                (op.field == 7 && sign)) result |= top;
-        }
-    }
-
-    uint16_t flags = cpu->flags;
-    if (op.field >= 4) {
-        /* V30MZ updates SZP and writes back even when the count masks to zero. */
-        awb_cpu_logic_flags(cpu, result, top);
-        if (!shifts) cpu->flags |= flags & FLAG_AF;
-    }
-    if (shifts) {
-        cpu->flags = (uint16_t)((cpu->flags & ~FLAG_CF) | (carry ? FLAG_CF : 0));
-    } else {
-        cpu->flags |= flags & FLAG_CF;
-    }
-    if (shifts == 1) {
-        bool overflow = ((result & top) != 0) !=
-                        (left ? carry : (result & (top >> 1)) != 0);
-        cpu->flags = (uint16_t)((cpu->flags & ~FLAG_OF) | (overflow ? FLAG_OF : 0));
-    } else {
-        cpu->flags |= flags & FLAG_OF;
-    }
-
-    if (word) write_word_operand(m, op, (uint16_t)result);
+    uint16_t value = word ? read_word_operand(m, op) : read_byte_operand(m, op);
+    uint16_t result = awb_cpu_shift(&m->cpu, op.field, word, value, count);
+    if (word) write_word_operand(m, op, result);
     else write_byte_operand(m, op, (uint8_t)result);
     return true;
 }
@@ -260,13 +176,13 @@ static unsigned string_step(awb_machine *m, uint8_t opcode, uint16_t source_segm
         r[DI] = (uint16_t)(r[DI] + 2 * step);
         return 5;
     case 0xa6: /* CMPSB */
-        add_sub(cpu, awb_read(m, physical(source_segment, r[SI])),
+        awb_cpu_add_sub(cpu, awb_read(m, physical(source_segment, r[SI])),
                 awb_read(m, physical(cpu->es, r[DI])), 0x80, true, 0);
         r[SI] = (uint16_t)(r[SI] + step);
         r[DI] = (uint16_t)(r[DI] + step);
         return 6;
     case 0xa7: /* CMPSW */
-        add_sub(cpu, read_word(m, source_segment, r[SI]),
+        awb_cpu_add_sub(cpu, read_word(m, source_segment, r[SI]),
                 read_word(m, cpu->es, r[DI]), 0x8000, true, 0);
         r[SI] = (uint16_t)(r[SI] + 2 * step);
         r[DI] = (uint16_t)(r[DI] + 2 * step);
@@ -288,11 +204,11 @@ static unsigned string_step(awb_machine *m, uint8_t opcode, uint16_t source_segm
         r[SI] = (uint16_t)(r[SI] + 2 * step);
         return 5;
     case 0xae: /* SCASB */
-        add_sub(cpu, reg_byte(cpu, 0), awb_read(m, physical(cpu->es, r[DI])), 0x80, true, 0);
+        awb_cpu_add_sub(cpu, reg_byte(cpu, 0), awb_read(m, physical(cpu->es, r[DI])), 0x80, true, 0);
         r[DI] = (uint16_t)(r[DI] + step);
         return 4;
     case 0xaf: /* SCASW */
-        add_sub(cpu, r[AX], read_word(m, cpu->es, r[DI]), 0x8000, true, 0);
+        awb_cpu_add_sub(cpu, r[AX], read_word(m, cpu->es, r[DI]), 0x8000, true, 0);
         r[DI] = (uint16_t)(r[DI] + 2 * step);
         return 4;
     default: return 0;
@@ -338,7 +254,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     if (opcode >= 0x40 && opcode <= 0x4f) { /* INC/DEC r16 */
         unsigned reg = opcode & 7;
         uint16_t carry = cpu->flags & FLAG_CF;
-        r[reg] = add_sub(cpu, r[reg], 1, 0x8000, (opcode & 8) != 0, 0);
+        r[reg] = awb_cpu_add_sub(cpu, r[reg], 1, 0x8000, (opcode & 8) != 0, 0);
         cpu->flags = (uint16_t)((cpu->flags & ~FLAG_CF) | carry);
         return 1;
     }
@@ -377,11 +293,11 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0x68: word = fetch_word(m); push(m, word); return 3;
     case 0x69: case 0x6b: { /* IMUL r16, r/m16, immediate */
         op = decode(m, segment_override);
-        int32_t immediate = opcode == 0x69 ? signed_value(fetch_word(m), 0x8000) :
-                                             signed_value(fetch_byte(m), 0x80);
-        int32_t product = signed_value(read_word_operand(m, op), 0x8000) * immediate;
+        int32_t immediate = opcode == 0x69 ? awb_cpu_signed_value(fetch_word(m), 0x8000) :
+                                             awb_cpu_signed_value(fetch_byte(m), 0x80);
+        int32_t product = awb_cpu_signed_value(read_word_operand(m, op), 0x8000) * immediate;
         r[op.field] = (uint16_t)product;
-        multiply_flags(cpu, product < -32768 || product > 32767);
+        awb_cpu_multiply_flags(cpu, product < -32768 || product > 32767);
         return op.mode == 3 ? 3 : 5;
     }
     case 0x6a: /* PUSH sign-extended immediate byte. */
@@ -400,14 +316,14 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0x80:
         op = decode(m, segment_override);
         byte = fetch_byte(m);
-        value = (uint8_t)alu(cpu, op.field, read_byte_operand(m, op), byte, 0x80);
+        value = (uint8_t)awb_cpu_alu(cpu, op.field, read_byte_operand(m, op), byte, 0x80);
         if (op.field != 7) write_byte_operand(m, op, value);
         return op.mode == 3 ? 2 : 6;
     case 0x81: case 0x83:
         op = decode(m, segment_override);
         word = opcode == 0x81 ? fetch_word(m) : fetch_byte(m);
         if (opcode == 0x83 && (word & 0x80)) word |= 0xff00;
-        word = alu(cpu, op.field, read_word_operand(m, op), word, 0x8000);
+        word = awb_cpu_alu(cpu, op.field, read_word_operand(m, op), word, 0x8000);
         if (op.field != 7) write_word_operand(m, op, word);
         if (op.mode == 3) return 1;
         return op.field == 7 ? 2 : 3;
@@ -624,7 +540,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         } else if (op.field == 2 || op.field == 3) {
             uint16_t current = wide ? read_word_operand(m, op) : read_byte_operand(m, op);
             word = op.field == 2 ? (uint16_t)~current :
-                   add_sub(cpu, 0, current, sign, true, 0);
+                   awb_cpu_add_sub(cpu, 0, current, sign, true, 0);
             if (wide) write_word_operand(m, op, word);
             else write_byte_operand(m, op, (uint8_t)word);
         } else if (op.field == 4 || op.field == 5) {
@@ -636,13 +552,13 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
                 product = (uint32_t)lhs * rhs;
                 overflow = product >= (unsigned)sign * 2;
             } else {
-                int32_t result = signed_value(lhs, sign) * signed_value(rhs, sign);
+                int32_t result = awb_cpu_signed_value(lhs, sign) * awb_cpu_signed_value(rhs, sign);
                 product = (uint32_t)result;
                 overflow = result < -(int32_t)sign || result >= sign;
             }
             r[AX] = (uint16_t)product;
             if (wide) r[DX] = (uint16_t)(product >> 16);
-            multiply_flags(cpu, overflow);
+            awb_cpu_multiply_flags(cpu, overflow);
             return op.mode == 3 ? 3 : 5;
         } else {
             return 0;
@@ -664,7 +580,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
             bool wide = opcode == 0xff;
             word = wide ? read_word_operand(m, op) : read_byte_operand(m, op);
             uint16_t carry = cpu->flags & FLAG_CF;
-            word = add_sub(cpu, word, 1, wide ? 0x8000 : 0x80, op.field == 1, 0);
+            word = awb_cpu_add_sub(cpu, word, 1, wide ? 0x8000 : 0x80, op.field == 1, 0);
             cpu->flags = (uint16_t)((cpu->flags & ~FLAG_CF) | carry);
             if (wide) write_word_operand(m, op, word);
             else write_byte_operand(m, op, (uint8_t)word);
