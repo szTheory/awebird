@@ -2,7 +2,6 @@
 #include "machine_internal.h"
 
 #include <stdio.h>
-#include <string.h>
 
 int main(void)
 {
@@ -17,10 +16,11 @@ int main(void)
         status = awb_run_frame(machine, 0, &frame);
     }
 
-    unsigned char state[sizeof(*machine)];
-    memcpy(state, machine, sizeof(state));
-    memset(state + offsetof(awb_machine, allocator), 0, sizeof(machine->allocator));
-    memset(state + offsetof(awb_machine, large_rom), 0, sizeof(machine->large_rom));
+    /* The generated fixture uses the inline ROM. Skip the allocator pointers. */
+    const size_t start = offsetof(awb_machine, rom);
+    const size_t length = sizeof(*machine) - start;
+    bool written = status == AWB_OK && !machine->large_rom &&
+                   fwrite((const unsigned char *)machine + start, 1, length, stdout) == length;
     awb_destroy(machine);
-    return status != AWB_OK || fwrite(state, 1, sizeof(state), stdout) != sizeof(state);
+    return !written || fflush(stdout) == EOF;
 }
