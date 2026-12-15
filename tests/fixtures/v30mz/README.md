@@ -305,7 +305,7 @@ depends on the answer.
 
 ## Mutant tests
 
-Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `CMakeLists.txt` as `cpu_<name>_rejected`. The test passes only when the CPU test exits with status 1 and prints a message that matches the pattern, which names the opcode or the sequence id the mutant breaks. The three earlier mutants of INC AX and OUT DX,AL (`cpu_drop_rejected`, `cpu_nop_rejected`, `cpu_skip_out_rejected`) are unchanged.
+Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `CMakeLists.txt` as `cpu_<name>_rejected`. The test passes only when the CPU test exits with status 1 and prints a message that matches the pattern, which names the opcode or the sequence id the mutant breaks. A group form (the `/n` of F6 and F7) is dropped or turned into a no-op by `AWB_MUTANT_DROP_SUB` and `AWB_MUTANT_NOP_SUB` with `AWB_MUTANT_SUB`, which pick the form by the ModRM reg field after any segment override, LOCK or REP prefix. The three earlier mutants of INC AX and OUT DX,AL (`cpu_drop_rejected`, `cpu_nop_rejected`, `cpu_skip_out_rejected`) are unchanged.
 
 | Test | Defect modelled | Definition | Pattern |
 | --- | --- | --- | --- |
@@ -337,6 +337,8 @@ Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `
 | `cpu_trap_after_mov_ss_rejected` | a trap is taken after MOV SS | `AWB_MUTANT_TRAP_AFTER=0x8e` | `seq/trap-mov-ss-no-trap:` |
 | `cpu_trap_first_rejected` | a pending trap is taken ahead of an acceptable IRQ | `AWB_MUTANT_TRAP_FIRST` | `seq/irq-before-trap:` |
 | `cpu_hlt_wake_rejected` | an IRQ line wakes HLT with IF clear | `AWB_MUTANT_HLT_WAKE` | `seq/hlt-if0-stays-halted:` |
+| `cpu_drop_f6_6_rejected` | DIV byte (F6 /6) is not implemented | `AWB_MUTANT_DROP_SUB=0xf6`, `AWB_MUTANT_SUB=6` | `opcode F6 /6 (reg|mem): documented form reports unsupported` |
+| `cpu_nop_f6_6_rejected` | DIV byte (F6 /6) does nothing | `AWB_MUTANT_NOP_SUB=0xf6`, `AWB_MUTANT_SUB=6` | `hand/div-b-rem:` |
 
 The persistent mutants cover the new opcodes, the writable-flag filter of POPF and IRET (the only checks that see an unfiltered store, because the V20 vectors, the PUSHF image and the flag comparison all mask it), the trap, each inhibit window, the trap order and the HLT pin. Defects of INT n operand order, INTO with OF clear, the CX count of an ignored REP, the LOCK clock, the PUSHF image and the IRQ entry image were each shown to fail the CPU test in a scratch copy and are caught by the hand vectors and sequences named in their messages.
 

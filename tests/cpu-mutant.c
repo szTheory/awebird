@@ -5,6 +5,11 @@
  *   AWB_MUTANT_DROP=<op>          drop the opcode (report it unsupported)
  *   AWB_MUTANT_NOP=<op>           turn it into a one-byte no-op
  *   AWB_MUTANT_SKIP_OUT=<op>      skip the port write of a one-byte OUT, keep its clocks
+ * Group forms are picked by the ModRM reg field of the byte after the opcode, and the
+ * opcode is looked for after any segment override, LOCK or REP prefix bytes:
+ *   AWB_MUTANT_DROP_SUB=<op> with AWB_MUTANT_SUB=<n>   drop the form <op> /<n>
+ *   AWB_MUTANT_NOP_SUB=<op> with AWB_MUTANT_SUB=<n>    turn it into a no-op that skips
+ *                                 its prefixes and its opcode byte
  * Behavior mutants:
  *   AWB_MUTANT_NO_TRAP            the single-step trap is never taken
  *   AWB_MUTANT_NO_WINDOW=<op>     the IRQ inhibit window after <op> is closed
@@ -31,6 +36,27 @@ unsigned awb_cpu_step(awb_machine *machine)
     awb_cpu *cpu = &machine->cpu;
     uint8_t opcode = awb_read(machine, ((uint32_t)cpu->cs << 4) + cpu->ip);
     (void)opcode;
+#if defined(AWB_MUTANT_DROP_SUB) || defined(AWB_MUTANT_NOP_SUB)
+    unsigned prefixes = 0;
+    uint8_t group_opcode = opcode;
+    while (prefixes < 4 && (group_opcode == 0x26 || group_opcode == 0x2e || group_opcode == 0x36 ||
+                            group_opcode == 0x3e || group_opcode == 0xf0 || group_opcode == 0xf2 ||
+                            group_opcode == 0xf3)) {
+        ++prefixes;
+        group_opcode = awb_read(machine, ((uint32_t)cpu->cs << 4) + (uint16_t)(cpu->ip + prefixes));
+    }
+    unsigned group_sub = (awb_read(machine, ((uint32_t)cpu->cs << 4) +
+                                                (uint16_t)(cpu->ip + prefixes + 1)) >> 3) & 7;
+#endif
+#ifdef AWB_MUTANT_DROP_SUB
+    if (group_opcode == AWB_MUTANT_DROP_SUB && group_sub == AWB_MUTANT_SUB) return 0;
+#endif
+#ifdef AWB_MUTANT_NOP_SUB
+    if (group_opcode == AWB_MUTANT_NOP_SUB && group_sub == AWB_MUTANT_SUB) {
+        cpu->ip = (uint16_t)(cpu->ip + prefixes + 1);
+        return 1;
+    }
+#endif
 #ifdef AWB_MUTANT_DROP
     if (opcode == AWB_MUTANT_DROP) return 0;
 #endif
