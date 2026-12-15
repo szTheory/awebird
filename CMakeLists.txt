@@ -305,6 +305,26 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
     -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake"
     -- $<TARGET_FILE:awebird_uart_not_ready-uart> "${uart_cart}")
 
+  set(speaker_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-speaker-tone.ws")
+  add_custom_command(OUTPUT "${speaker_cart}"
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-speaker-tone.py" "${speaker_cart}"
+    DEPENDS tools/generate-speaker-tone.py tools/wonderswan_rom.py VERBATIM)
+  add_custom_target(speaker_cartridge DEPENDS "${speaker_cart}")
+  add_executable(awebird-audio-speaker tests/audio-speaker.c)
+  # Resolve awb_tick_audio from the muted object instead of the production archive.
+  add_executable(awebird-audio-speaker-muted tests/audio-speaker.c src/audio.c)
+  target_compile_definitions(awebird-audio-speaker-muted PRIVATE AWB_TEST_MUTE_SPEAKER)
+  foreach(target IN ITEMS awebird-audio-speaker awebird-audio-speaker-muted)
+    add_dependencies(${target} speaker_cartridge)
+    target_link_libraries(${target} PRIVATE awebird)
+    awb_warnings(${target})
+  endforeach()
+  add_test(NAME audio_speaker COMMAND awebird-audio-speaker "${speaker_cart}")
+  add_test(NAME audio_speaker_muted_rejected COMMAND "${CMAKE_COMMAND}"
+    "-DPATTERN=speaker PCM mismatch: route=0x01 clock=256 expected=[(]11136,11136[)] actual=[(]0,0[)]"
+    -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake"
+    -- $<TARGET_FILE:awebird-audio-speaker-muted> "${speaker_cart}")
+
   add_executable(awebird-color-machine tests/color-machine.c)
   target_include_directories(awebird-color-machine PRIVATE src)
   target_link_libraries(awebird-color-machine PRIVATE awebird)

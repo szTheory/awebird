@@ -333,6 +333,22 @@ interrupt support.
 The native profile keeps `behavior_revision` at 1. Its new `build_id`
 identifies the UART behavior change.
 
+## Channel 1 speaker output
+
+Channel 1 can now reach the mono speaker path when port 91 enables the
+speaker with headphones disabled. The mixer adds both volume-weighted
+outputs, applies the speaker shift and keeps the low eight bits. The mixer
+scales the DAC code by 128 into signed 16-bit PCM and sends it to both
+channels at the existing 48 kHz cadence. An
+authored cartridge checks the four shifts, mute, wrapping and the existing
+stereo path across frame boundaries. [WSdev Sound](https://ws.nesdev.org/wiki/Sound) ·
+[WStech 2.3](https://www.zophar.net/fileuploads/2/10805ixdtg/wstech23.txt)
+
+Headphone output still takes precedence when both output bits are set.
+Plug sensing, master volume, analog filtering and the other sound channels
+remain outside this change. The native profile keeps `behavior_revision`
+at 1, and `build_id` identifies the implementation change.
+
 ## License
 
 AweBird is licensed under [Apache 2.0](LICENSE). The libfuturo dispatcher
