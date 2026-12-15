@@ -1,29 +1,88 @@
-/* Test-only mutants of the CPU. src/cpu.c is built with awb_cpu_step renamed
- * to awb_cpu_step_real, and this shim takes its place. It drops one opcode
- * (AWB_MUTANT_DROP), turns it into a no-op (AWB_MUTANT_NOP) or skips the port
- * write of a one-byte OUT and keeps its clock count (AWB_MUTANT_SKIP_OUT). */
+/* Test-only mutants of the CPU. src/cpu.c and src/cpu_trap.c are built with
+ * awb_cpu_step renamed to awb_cpu_step_real, and this shim takes its place.
+ * Each build carries exactly one mutant, chosen by a macro. Opcode mutants
+ * read the first opcode byte at CS:IP:
+ *   AWB_MUTANT_DROP=<op>          drop the opcode (report it unsupported)
+ *   AWB_MUTANT_NOP=<op>           turn it into a one-byte no-op
+ *   AWB_MUTANT_SKIP_OUT=<op>      skip the port write of a one-byte OUT, keep its clocks
+ * Behavior mutants:
+ *   AWB_MUTANT_NO_TRAP            the single-step trap is never taken
+ *   AWB_MUTANT_NO_WINDOW=<op>     the IRQ inhibit window after <op> is closed
+ *   AWB_MUTANT_ALWAYS_WINDOW=<op> <op> always opens the window, whatever IF was
+ *   AWB_MUTANT_TRAP_AFTER=<op>    <op> leaves a trap pending when TF was set, which
+ *                                 ignores the trap inhibit after an SS load
+ *   AWB_MUTANT_TRAP_FIRST         a pending trap is taken ahead of an acceptable IRQ
+ *   AWB_MUTANT_HLT_WAKE           an IRQ line wakes HLT even with IF clear
+ *   AWB_MUTANT_POPF_WHOLE         POPF stores the whole popped word
+ *   AWB_MUTANT_IRET_WHOLE         IRET stores the whole popped flags word */
 
-#include "machine_internal.h"
+#include "cpu_internal.h"
 
 unsigned awb_cpu_step_real(awb_machine *machine);
 
 unsigned awb_cpu_step(awb_machine *machine)
 {
-    uint8_t opcode = awb_read(machine, ((uint32_t)machine->cpu.cs << 4) + machine->cpu.ip);
+    awb_cpu *cpu = &machine->cpu;
+    uint8_t opcode = awb_read(machine, ((uint32_t)cpu->cs << 4) + cpu->ip);
+    (void)opcode;
 #ifdef AWB_MUTANT_DROP
     if (opcode == AWB_MUTANT_DROP) return 0;
 #endif
 #ifdef AWB_MUTANT_NOP
     if (opcode == AWB_MUTANT_NOP) {
-        ++machine->cpu.ip;
+        ++cpu->ip;
         return 1;
     }
 #endif
 #ifdef AWB_MUTANT_SKIP_OUT
     if (opcode == AWB_MUTANT_SKIP_OUT) {
-        ++machine->cpu.ip;
+        ++cpu->ip;
         return 6;
     }
 #endif
-    return awb_cpu_step_real(machine);
+    unsigned irq_lines = machine->ports[0xb2] & machine->ports[0xb4];
+    bool irq_acceptable = irq_lines && (cpu->flags & FLAG_IF) && !cpu->irq_inhibit;
+#ifdef AWB_MUTANT_HLT_WAKE
+    if (cpu->halted && irq_lines && !(cpu->flags & FLAG_IF)) cpu->halted = false;
+#endif
+#ifdef AWB_MUTANT_TRAP_FIRST
+    if (cpu->trap_pending && irq_acceptable) {
+        awb_cpu_enter_vector(machine, 1);
+        return 25;
+    }
+#endif
+    /* An instruction runs only when no entry is taken and the CPU is not halted. */
+    bool executes = !irq_acceptable && !cpu->trap_pending && !cpu->halted;
+    bool tf_before = (cpu->flags & FLAG_TF) != 0;
+    uint16_t sp_before = cpu->r[SP];
+    uint16_t popped = 0;
+#if defined(AWB_MUTANT_POPF_WHOLE)
+    popped = read_word(machine, cpu->ss, cpu->r[SP]);
+#elif defined(AWB_MUTANT_IRET_WHOLE)
+    popped = read_word(machine, cpu->ss, (uint16_t)(cpu->r[SP] + 4));
+#endif
+    (void)executes; (void)tf_before; (void)sp_before; (void)popped;
+
+    unsigned clocks = awb_cpu_step_real(machine);
+
+#ifdef AWB_MUTANT_NO_TRAP
+    cpu->trap_pending = false;
+#endif
+#ifdef AWB_MUTANT_NO_WINDOW
+    if (executes && opcode == AWB_MUTANT_NO_WINDOW) cpu->irq_inhibit = false;
+#endif
+#ifdef AWB_MUTANT_ALWAYS_WINDOW
+    if (executes && opcode == AWB_MUTANT_ALWAYS_WINDOW) cpu->irq_inhibit = true;
+#endif
+#ifdef AWB_MUTANT_TRAP_AFTER
+    if (executes && opcode == AWB_MUTANT_TRAP_AFTER && tf_before && (cpu->flags & FLAG_TF))
+        cpu->trap_pending = true;
+#endif
+#ifdef AWB_MUTANT_POPF_WHOLE
+    if (executes && opcode == 0x9d && cpu->r[SP] == (uint16_t)(sp_before + 2)) cpu->flags = popped;
+#endif
+#ifdef AWB_MUTANT_IRET_WHOLE
+    if (executes && opcode == 0xcf && cpu->r[SP] == (uint16_t)(sp_before + 6)) cpu->flags = popped;
+#endif
+    return clocks;
 }

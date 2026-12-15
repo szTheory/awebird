@@ -51,6 +51,10 @@ if(BUILD_TESTING)
 
   # src/cpu.c on a flat test bus. Linking awebird here would also bring in bus.c.
   add_library(awebird-cpu-harness OBJECT tests/cpu-opcodes.c tests/flat-bus.c)
+  # The vector tables are #included by tests/cpu-opcodes.c. List them as explicit
+  # dependencies so that editing one rebuilds the harness and every mutant that links it.
+  set_source_files_properties(tests/cpu-opcodes.c PROPERTIES OBJECT_DEPENDS
+    "${PROJECT_SOURCE_DIR}/tests/fixtures/v30mz/vectors.inc;${PROJECT_SOURCE_DIR}/tests/fixtures/v30mz/sequences.inc;${PROJECT_SOURCE_DIR}/tests/fixtures/v20/vectors.inc")
   target_include_directories(awebird-cpu-harness PRIVATE include src tests)
   awb_warnings(awebird-cpu-harness)
   add_executable(awebird-cpu-opcodes src/cpu.c src/cpu_trap.c)
@@ -89,6 +93,21 @@ if(BUILD_TESTING)
   add_test(NAME cpu_skip_out_rejected COMMAND "${CMAKE_COMMAND}"
     "-DPATTERN=hand/out-dx-al: port access count expected 0001, got 0000"
     -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-skip-out>)
+
+  # One mutant per executable: awebird-cpu-mutant-<name> is tests/cpu-mutant.c built
+  # with one definition, and cpu_<name>_rejected requires the harness to exit 1 with a
+  # message that matches the pattern, which names the opcode or the sequence id.
+  function(awb_cpu_mutant name definition pattern)
+    add_executable(awebird-cpu-mutant-${name} tests/cpu-mutant.c)
+    target_include_directories(awebird-cpu-mutant-${name} PRIVATE include src)
+    target_compile_definitions(awebird-cpu-mutant-${name} PRIVATE ${definition})
+    target_link_libraries(awebird-cpu-mutant-${name} PRIVATE awebird-cpu-harness awebird-cpu-renamed)
+    awb_warnings(awebird-cpu-mutant-${name})
+    add_test(NAME cpu_${name}_rejected COMMAND "${CMAKE_COMMAND}" "-DPATTERN=${pattern}"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-mutant-${name}>)
+  endfunction()
+  awb_cpu_mutant(drop_pushf AWB_MUTANT_DROP=0x9c "opcode 9C: documented form reports unsupported")
+  awb_cpu_mutant(no_trap AWB_MUTANT_NO_TRAP "seq/trap-popf-nop: ")
 
   # expect-failure refuses arguments that a CMake list would split or drop.
   foreach(bad empty semicolon)
