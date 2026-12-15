@@ -363,7 +363,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
             return 4;
         }
         return (opcode == 0x74 || opcode == 0x75) ? 2 : 1;
-    case 0x80:
+    case 0x80: case 0x82: /* 82 takes a byte immediate like 80; 83 is the sign-extended word form */
         op = decode(m, segment_override);
         byte = fetch_byte(m);
         value = (uint8_t)awb_cpu_alu(cpu, op.field, read_byte_operand(m, op), byte, 0x80);

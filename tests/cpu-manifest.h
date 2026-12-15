@@ -183,7 +183,6 @@ static const struct {
     uint8_t first, last, subs;
     const char *reason;
 } pending_rows[] = {
-    {0x82, 0x82, 0, "byte immediate group alias"},
     {0x9b, 0x9b, 0, "POLL"},
     {0xd8, 0xdf, 0, "FPO1"}
 };

@@ -753,3 +753,33 @@
  (const flat_byte[]){{0x10100, 0xf3}, {0x10101, 0x6c}}, 2,
  NULL, 0,
  NULL, 0, 0, false, false},
+{"hand/grp82-add-80", 0x0fd5, /* 82 C0 80 ADD AL,80 with AX=0100: the immediate is one byte and is not sign-extended to 16 bits, so AX becomes 0180 (an 83 implementation sign-extends 80 to FF80 and leaves AX=0080), SF set, IP 0103. Sources: encoding from the manual Table A-1 (immediate group; s fixed at 0 for AND, OR, XOR); behavior HIGH against the V20 hardware corpus for 82 as 80; MEDIUM for the by-decision members /1 /4 /6 and for the V30MZ.  */
+ {0x0100, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0100, 0xf002},
+ {0x0180, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0103, 0xf082},
+ (const flat_byte[]){{0x10100, 0x82}, {0x10101, 0xc0}, {0x10102, 0x80}}, 3,
+ NULL, 0, NULL, 0, 0, false, false},
+{"hand/grp82-or", 0x0fd5, /* 82 C8 0F OR AL,0F (/1, accepted by decision) with AL=F0: AL=FF, AH unchanged, SF and PF set, CF OF AF clear; IP 0103. Sources: encoding from the manual Table A-1 (immediate group; s fixed at 0 for AND, OR, XOR); behavior HIGH against the V20 hardware corpus for 82 as 80; MEDIUM for the by-decision members /1 /4 /6 and for the V30MZ.  */
+ {0x12f0, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0100, 0xf002},
+ {0x12ff, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0103, 0xf086},
+ (const flat_byte[]){{0x10100, 0x82}, {0x10101, 0xc8}, {0x10102, 0x0f}}, 3,
+ NULL, 0, NULL, 0, 0, false, false},
+{"hand/grp82-and", 0x0fd5, /* 82 E0 0F AND AL,0F (/4, accepted by decision) with AL=5A: AL=0A, AH unchanged, PF set (two bits), CF OF AF clear; IP 0103. Sources: encoding from the manual Table A-1 (immediate group; s fixed at 0 for AND, OR, XOR); behavior HIGH against the V20 hardware corpus for 82 as 80; MEDIUM for the by-decision members /1 /4 /6 and for the V30MZ.  */
+ {0x345a, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0100, 0xf002},
+ {0x340a, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0103, 0xf006},
+ (const flat_byte[]){{0x10100, 0x82}, {0x10101, 0xe0}, {0x10102, 0x0f}}, 3,
+ NULL, 0, NULL, 0, 0, false, false},
+{"hand/grp82-xor", 0x0fd5, /* 82 F0 FF XOR AL,FF (/6, accepted by decision) with AL=0F: AL=F0 and AH unchanged (a sign-extended FF would flip AH too), SF and PF set; IP 0103. Sources: encoding from the manual Table A-1 (immediate group; s fixed at 0 for AND, OR, XOR); behavior HIGH against the V20 hardware corpus for 82 as 80; MEDIUM for the by-decision members /1 /4 /6 and for the V30MZ.  */
+ {0x560f, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0100, 0xf002},
+ {0x56f0, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0103, 0xf086},
+ (const flat_byte[]){{0x10100, 0x82}, {0x10101, 0xf0}, {0x10102, 0xff}}, 3,
+ NULL, 0, NULL, 0, 0, false, false},
+{"hand/grp82-cmp", 0x0fd5, /* 82 F8 05 CMP AL,05 with AL=05: the difference is zero so ZF and PF are set, CF OF AF SF clear, AX unchanged; IP 0103. Sources: encoding from the manual Table A-1 (immediate group; s fixed at 0 for AND, OR, XOR); behavior HIGH against the V20 hardware corpus for 82 as 80; MEDIUM for the by-decision members /1 /4 /6 and for the V30MZ.  */
+ {0x7805, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0100, 0xf002},
+ {0x7805, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0103, 0xf046},
+ (const flat_byte[]){{0x10100, 0x82}, {0x10101, 0xf8}, {0x10102, 0x05}}, 3,
+ NULL, 0, NULL, 0, 0, false, false},
+{"hand/grp82-mem", 0x0fd5, /* 82 06 00 02 01 ADD byte [0200],01 with DS:0200 (linear 20200) holding FF: the byte 00 is written back, CF ZF AF PF set, SF OF clear; IP 0105. Sources: encoding from the manual Table A-1 (immediate group; s fixed at 0 for AND, OR, XOR); behavior HIGH against the V20 hardware corpus for 82 as 80; MEDIUM for the by-decision members /1 /4 /6 and for the V30MZ.  */
+ {0x0000, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0100, 0xf002},
+ {0x0000, 0x1111, 0x2222, 0x3333, 0x1000, 0x0444, 0x0555, 0x0666, 0x1000, 0x2000, 0x3000, 0x4000, 0x0105, 0xf057},
+ (const flat_byte[]){{0x10100, 0x82}, {0x10101, 0x06}, {0x10102, 0x00}, {0x10103, 0x02}, {0x10104, 0x01}, {0x20200, 0xff}}, 6,
+ (const flat_byte[]){{0x20200, 0x00}}, 1, NULL, 0, 0, false, false},
