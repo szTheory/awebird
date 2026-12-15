@@ -65,5 +65,6 @@ An enabled, idle transmitter reports transmit-ready in bit 2 of the
 UART status register. A generated test can enable the UART, wait for that
 bit, and write a marker to the transmit data port. An isolated diagnostic
 probe that exposed the ready bit let the generated test reach its marker.
-Actual transmit timing and interrupt behavior require separate coverage.
+The production fix has machine-level tests for the two transmit durations.
+Serial interrupts remain outside this fix.
 [WonderSwan UART register documentation](https://ws.nesdev.org/wiki/UART)

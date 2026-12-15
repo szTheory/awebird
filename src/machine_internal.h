@@ -26,6 +26,8 @@ struct awb_machine {
     uint8_t firmware[AWB_COLOR_FIRMWARE_BYTES];
     uint8_t sram[AWB_SRAM_BYTES];
     uint64_t sram_generation;
+    uint64_t uart_tx_start;
+    unsigned uart_tx_clocks;
     uint16_t eeprom[EEPROM_WORDS];
     uint16_t eeprom_read;
     bool eeprom_write_enable, eeprom_protected, eeprom_read_done, has_sram;

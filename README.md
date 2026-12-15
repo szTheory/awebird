@@ -322,6 +322,17 @@ This section is the release-notes record of the CPU changes in this phase.
   cannot see them. Sources and confidence for each default are in
   [the vector README](tests/fixtures/v30mz/README.md).
 
+## UART transmit polling
+
+The disconnected UART now reports transmit-ready to software polling port
+B3. A write to B1 occupies the transmitter for one character at the selected
+baud rate. The generated cartridge and machine-level tests cover the poll,
+busy state and completion. This build adds no link transport or serial
+interrupt support.
+
+The native profile keeps `behavior_revision` at 1. Its new `build_id`
+identifies the UART behavior change.
+
 ## License
 
 AweBird is licensed under [Apache 2.0](LICENSE). The libfuturo dispatcher

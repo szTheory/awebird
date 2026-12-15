@@ -285,6 +285,26 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
   awb_warnings(awebird-monochrome-display)
   add_test(NAME monochrome_display COMMAND awebird-monochrome-display)
 
+  set(uart_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-uart-poll.ws")
+  add_custom_command(OUTPUT "${uart_cart}"
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-uart-poll.py" "${uart_cart}"
+    DEPENDS tools/generate-uart-poll.py tools/wonderswan_rom.py VERBATIM)
+  add_custom_target(uart_cartridge DEPENDS "${uart_cart}")
+  awb_machine_library(awebird_uart_not_ready)
+  target_compile_definitions(awebird_uart_not_ready PRIVATE AWB_TEST_UART_NOT_READY)
+  foreach(variant IN ITEMS awebird awebird_uart_not_ready)
+    add_executable(${variant}-uart tests/uart.c)
+    add_dependencies(${variant}-uart uart_cartridge)
+    target_include_directories(${variant}-uart PRIVATE src)
+    target_link_libraries(${variant}-uart PRIVATE ${variant})
+    awb_warnings(${variant}-uart)
+  endforeach()
+  add_test(NAME uart_poll COMMAND awebird-uart "${uart_cart}")
+  add_test(NAME uart_not_ready_rejected COMMAND "${CMAKE_COMMAND}"
+    "-DPATTERN=UART: awb_read"
+    -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake"
+    -- $<TARGET_FILE:awebird_uart_not_ready-uart> "${uart_cart}")
+
   add_executable(awebird-color-machine tests/color-machine.c)
   target_include_directories(awebird-color-machine PRIVATE src)
   target_link_libraries(awebird-color-machine PRIVATE awebird)

@@ -2,8 +2,15 @@
 
 enum {
     DMA_SRC = 0x40, DMA_SRC_BANK = 0x42, DMA_DST = 0x44, DMA_LEN = 0x46, DMA_CTRL = 0x48,
-    DMA_ACTIVE = 0x80, DMA_DECREMENT = 0x40, DMA_SETUP_CLOCKS = 5, DMA_WORD_CLOCKS = 2
+    DMA_ACTIVE = 0x80, DMA_DECREMENT = 0x40, DMA_SETUP_CLOCKS = 5, DMA_WORD_CLOCKS = 2,
+    UART_DATA = 0xb1, UART_STATUS = 0xb3, UART_ENABLED = 0x80, UART_FAST = 0x40,
+    UART_TX_READY = 0x04, UART_FRAME_BITS = 10
 };
+
+static bool uart_tx_busy(const awb_machine *m)
+{
+    return m->execution.clocks - m->uart_tx_start < m->uart_tx_clocks;
+}
 
 static unsigned port_word(const awb_machine *m, unsigned port)
 {
@@ -91,6 +98,16 @@ uint8_t awb_in(const awb_machine *m, uint8_t port)
         return 0xff;
     if ((port == 0x60 || port == 0x62) && !m->sphinx) return 0xff;
     if (port == 0x02) return (uint8_t)m->line;
+    if (port == UART_DATA) return 0; /* The link is disconnected. */
+    if (port == UART_STATUS) {
+        uint8_t control = m->ports[UART_STATUS];
+        if (!(control & UART_ENABLED)) return 0;
+#ifdef AWB_TEST_UART_NOT_READY
+        return control;
+#else
+        return (uint8_t)(control | (uart_tx_busy(m) ? 0 : UART_TX_READY));
+#endif
+    }
     if (port == 0xb5) {
         uint8_t select = m->ports[port];
         unsigned rows = 0;
@@ -158,6 +175,17 @@ void awb_out(awb_machine *m, uint8_t port, uint8_t value)
         value = (uint8_t)((m->ports[port] & 0x83) | (value & 0x0d));
         break;
     case 0xb0: value &= 0xf8; break;
+    case UART_DATA:
+        if ((m->ports[UART_STATUS] & UART_ENABLED) && !uart_tx_busy(m)) {
+            unsigned baud = (m->ports[UART_STATUS] & UART_FAST) ? 38400u : 9600u;
+            m->uart_tx_start = m->execution.clocks;
+            m->uart_tx_clocks = AWB_CLOCK_HZ / baud * UART_FRAME_BITS;
+        }
+        return;
+    case UART_STATUS:
+        value &= UART_ENABLED | UART_FAST;
+        if (!(value & UART_ENABLED)) m->uart_tx_clocks = 0;
+        break;
     case 0xb5: value &= 0x70; break;
     case 0xb6:
         m->ports[0xb4] &= (uint8_t)~value;
