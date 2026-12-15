@@ -50,11 +50,36 @@ if(BUILD_TESTING)
   add_test(NAME cpu_vectors COMMAND awebird-cpu-vectors)
 
   # src/cpu.c on a flat test bus. Linking awebird here would also bring in bus.c.
-  add_executable(awebird-cpu-opcodes tests/cpu-opcodes.c tests/flat-bus.c src/cpu.c)
-  target_include_directories(awebird-cpu-opcodes PRIVATE include src tests)
+  add_library(awebird-cpu-harness OBJECT tests/cpu-opcodes.c tests/flat-bus.c)
+  target_include_directories(awebird-cpu-harness PRIVATE include src tests)
+  awb_warnings(awebird-cpu-harness)
+  add_executable(awebird-cpu-opcodes src/cpu.c)
+  target_include_directories(awebird-cpu-opcodes PRIVATE include src)
+  target_link_libraries(awebird-cpu-opcodes PRIVATE awebird-cpu-harness)
   awb_warnings(awebird-cpu-opcodes)
   add_test(NAME cpu_opcodes COMMAND awebird-cpu-opcodes)
   add_test(NAME cpu_opcodes_selftest COMMAND awebird-cpu-opcodes --self-test)
+
+  # Mutants of opcode 40 (INC AX) that the coverage gate and vectors must reject.
+  # The rename is private to this object so that no shipped library sees it.
+  add_library(awebird-cpu-renamed OBJECT src/cpu.c)
+  target_include_directories(awebird-cpu-renamed PRIVATE include src)
+  target_compile_definitions(awebird-cpu-renamed PRIVATE awb_cpu_step=awb_cpu_step_real)
+  awb_warnings(awebird-cpu-renamed)
+  foreach(mutant drop nop)
+    string(TOUPPER ${mutant} kind)
+    add_executable(awebird-cpu-${mutant} tests/cpu-mutant.c)
+    target_include_directories(awebird-cpu-${mutant} PRIVATE include src)
+    target_compile_definitions(awebird-cpu-${mutant} PRIVATE AWB_MUTANT_${kind}=0x40)
+    target_link_libraries(awebird-cpu-${mutant} PRIVATE awebird-cpu-harness awebird-cpu-renamed)
+    awb_warnings(awebird-cpu-${mutant})
+  endforeach()
+  add_test(NAME cpu_drop_rejected COMMAND "${CMAKE_COMMAND}"
+    "-DPATTERN=opcode 40: documented form reports unsupported"
+    -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-drop>)
+  add_test(NAME cpu_nop_rejected COMMAND "${CMAKE_COMMAND}"
+    "-DPATTERN=hand/inc-ax: AX expected 8000"
+    -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-nop>)
 
   add_executable(awebird-monochrome-display tests/monochrome-display.c)
   target_include_directories(awebird-monochrome-display PRIVATE src)
