@@ -571,6 +571,21 @@ static bool pending_fixes_name_vectors(void)
     return passed;
 }
 
+/* The one field a vector under a pending fix may differ in: B4 stores the old
+ * SP, so only the stored byte is wrong; B5, B7 and B8 only get OF, AF, PF, SF
+ * or ZF wrong, so only FLAGS differs. Any other failure is a regression. */
+static const char *pending_field(const char *bug)
+{
+    return !strcmp(bug, "B4") ? "byte " : "FLAGS expected";
+}
+
+static bool fails_as_pending(const cpu_vector *vector, const char *bug, const char *result)
+{
+    size_t skip = strlen(vector->id) + 2; /* "<id>: " */
+    return strlen(result) >= skip && !strncmp(result, vector->id, skip - 2) &&
+           !strncmp(result + skip, pending_field(bug), strlen(pending_field(bug)));
+}
+
 static void print_fixes(const unsigned *counts)
 {
     static const char *const bugs[] = {"B4", "B5", "B7", "B8"};
@@ -584,7 +599,8 @@ static unsigned *fix_count(unsigned *counts, const char *bug)
     return &counts[bug[1] == '4' ? 0 : bug[1] == '5' ? 1 : bug[1] == '7' ? 2 : 3];
 }
 
-/* Cells with a vector that passed or that fails as a named pending fix. */
+/* Cells with a vector that passed. A vector that fails as a pending fix does
+ * not count, because it proves only that the known bug is still there. */
 static bool behavior_checked[256][SUB_NONE + 1][3];
 
 static void mark_cell(const cpu_vector *vector)
@@ -593,6 +609,24 @@ static void mark_cell(const cpu_vector *vector)
     uint8_t modrm = (uint8_t)((found.mod << 6) | (found.reg << 3) | found.rm);
     form_class cell = classify(found.opcode, modrm);
     behavior_checked[found.opcode][cell.sub][cell.form] = true;
+}
+
+/* Cells whose only vectors fail as a pending fix until it lands. */
+static const struct {
+    unsigned opcode, sub, form;
+    const char *reason;
+} exempt_cells[] = {
+    {0x54, SUB_NONE, FORM_NONE, "PUSH SP has no passing vector until B4 is fixed"},
+    {0xff, 6, FORM_REG, "FF /6 with SP has no passing vector until B4 is fixed"}
+};
+
+static bool exempt_cell(unsigned opcode, unsigned sub, unsigned form)
+{
+    for (size_t i = 0; i < COUNT(exempt_cells); ++i)
+        if (exempt_cells[i].opcode == opcode && exempt_cells[i].sub == sub &&
+            exempt_cells[i].form == form)
+            return true;
+    return false;
 }
 
 /* A documented cell that runs needs a behavior check, not only a probe. */
@@ -606,6 +640,7 @@ static bool check_cell_vectors(void)
             form_class found = classify(opcode, second);
             if (found.class != CLASS_DOCUMENTED || is_pending(opcode, found.sub) ||
                 behavior_checked[opcode][found.sub][found.form] ||
+                exempt_cell(opcode, found.sub, found.form) ||
                 reported[opcode][found.sub][found.form])
                 continue;
             reported[opcode][found.sub][found.form] = true;
@@ -636,10 +671,14 @@ static int replay(awb_machine *machine)
         }
         const char *result = run_vector(machine, vector);
         const char *bug = pending_fix(vector);
-        if (bug && result) {
+        if (bug && result && fails_as_pending(vector, bug, result)) {
             ++fixes;
             ++*fix_count(bug_counts, bug);
-            mark_cell(vector);
+        } else if (bug && result) {
+            failed = true;
+            if (reports++ < MAX_REPORTS)
+                fprintf(stderr, "%s (pending %s allows only %s)\n", result, bug,
+                        pending_field(bug));
         } else if (bug) {
             fprintf(stderr, "cpu_opcodes: %s: pending fix now passes; remove it\n", vector->id);
             failed = true;

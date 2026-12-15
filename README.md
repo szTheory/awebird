@@ -230,8 +230,10 @@ EEPROM, sound DMA and wider cartridge compatibility remain open.
 flat test bus. A coverage gate compares the core with a hand-written manifest
 of the documented V30MZ forms. It fails when a documented form that should run
 reports unsupported, when a form still listed as pending starts to run, and
-when a documented form that runs has no passing vector. The test prints the
-pending forms that remain. The vector set includes a curated, pinned subset
+when a documented form that runs has no passing vector. A vector that waits on
+a known bug must fail in the one field that bug changes, and it does not count
+as a passing vector. PUSH SP is the one named exempt cell until that bug is
+fixed. The test prints the pending forms that remain. The vector set includes a curated, pinned subset
 of [SingleStepTests/v20](https://github.com/SingleStepTests/v20), described in
 [its README](tests/fixtures/v20/README.md).
 
