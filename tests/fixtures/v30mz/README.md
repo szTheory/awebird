@@ -157,6 +157,43 @@ now, or wake as the manual says? This needs a maintainer decision before any
 change; until then these tests guard the current behavior and no other code
 depends on the answer.
 
+## Mutant tests
+
+Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `CMakeLists.txt` as `cpu_<name>_rejected`. The test passes only when the CPU test exits with status 1 and prints a message that matches the pattern, which names the opcode or the sequence id the mutant breaks. The three earlier mutants of INC AX and OUT DX,AL (`cpu_drop_rejected`, `cpu_nop_rejected`, `cpu_skip_out_rejected`) are unchanged.
+
+| Test | Defect modelled | Definition | Pattern |
+| --- | --- | --- | --- |
+| `cpu_drop_pushf_rejected` | PUSHF is not implemented | `AWB_MUTANT_DROP=0x9c` | `opcode 9C: documented form reports unsupported` |
+| `cpu_no_trap_rejected` | the single-step trap is never taken | `AWB_MUTANT_NO_TRAP` | `seq/trap-popf-nop:` |
+| `cpu_drop_popf_rejected` | POPF is not implemented | `AWB_MUTANT_DROP=0x9d` | `opcode 9D: documented form reports unsupported` |
+| `cpu_drop_int3_rejected` | INT3 is not implemented | `AWB_MUTANT_DROP=0xcc` | `opcode CC: documented form reports unsupported` |
+| `cpu_drop_int_n_rejected` | INT n is not implemented | `AWB_MUTANT_DROP=0xcd` | `opcode CD: documented form reports unsupported` |
+| `cpu_drop_into_rejected` | INTO is not implemented | `AWB_MUTANT_DROP=0xce` | `opcode CE: documented form reports unsupported` |
+| `cpu_drop_iret_rejected` | IRET is not implemented | `AWB_MUTANT_DROP=0xcf` | `opcode CF: documented form reports unsupported` |
+| `cpu_drop_sti_rejected` | STI is not implemented | `AWB_MUTANT_DROP=0xfb` | `opcode FB: documented form reports unsupported` |
+| `cpu_drop_lock_rejected` | LOCK is not implemented | `AWB_MUTANT_DROP=0xf0` | `opcode F0 before 90 .*documented form reports unsupported` |
+| `cpu_drop_rep_rejected` | REP before a non-string opcode is not implemented | `AWB_MUTANT_DROP=0xf3` | `opcode F3 before 90 .*documented form reports unsupported` |
+| `cpu_nop_popf_rejected` | POPF does nothing | `AWB_MUTANT_NOP=0x9d` | `hand/popf: SP expected 1002, got 1000` |
+| `cpu_nop_int3_rejected` | INT3 does nothing | `AWB_MUTANT_NOP=0xcc` | `hand/int3: SP expected 0FFA, got 1000` |
+| `cpu_nop_int_n_rejected` | INT n does nothing | `AWB_MUTANT_NOP=0xcd` | `hand/int-n: SP expected 0FFA, got 1000` |
+| `cpu_popf_whole_rejected` | POPF stores the whole popped word | `AWB_MUTANT_POPF_WHOLE` | `seq/popf-raw-flags(-bit1)?: raw flags expected` |
+| `cpu_iret_whole_rejected` | IRET stores the whole popped flags word | `AWB_MUTANT_IRET_WHOLE` | `seq/iret-raw-flags(-bit1)?: raw flags expected` |
+| `cpu_no_window_sti_rejected` | STI opens no IRQ window | `AWB_MUTANT_NO_WINDOW=0xfb` | `seq/win-sti-nop:` |
+| `cpu_no_window_popf_rejected` | POPF opens no IRQ window | `AWB_MUTANT_NO_WINDOW=0x9d` | `seq/win-popf-nop:` |
+| `cpu_no_window_iret_rejected` | IRET opens no IRQ window | `AWB_MUTANT_NO_WINDOW=0xcf` | `seq/win-iret-nop:` |
+| `cpu_no_window_pop_ss_rejected` | POP SS opens no IRQ window | `AWB_MUTANT_NO_WINDOW=0x17` | `seq/win-sti-pop-ss-nop:` |
+| `cpu_no_window_mov_ss_rejected` | MOV to a segment register opens no window (MOV SS included) | `AWB_MUTANT_NO_WINDOW=0x8e` | `seq/win-sti-mov-ss-nop:` |
+| `cpu_sti_double_rejected` | STI always opens a window, even with IF already set | `AWB_MUTANT_ALWAYS_WINDOW=0xfb` | `seq/win-(sti-sti|iret-sti):` |
+| `cpu_always_window_pop_es_rejected` | POP ES opens a window | `AWB_MUTANT_ALWAYS_WINDOW=0x07` | `seq/win-sti-pop-es:` |
+| `cpu_always_window_mov_es_rejected` | MOV to DS or ES opens a window | `AWB_MUTANT_ALWAYS_WINDOW=0x8e` | `seq/win-sti-mov-(ds|es):` |
+| `cpu_always_window_iret_rejected` | IRET opens a window with IF already set | `AWB_MUTANT_ALWAYS_WINDOW=0xcf` | `seq/win-iret-if-already-1:` |
+| `cpu_trap_after_pop_ss_rejected` | a trap is taken after POP SS | `AWB_MUTANT_TRAP_AFTER=0x17` | `seq/trap-pop-ss-no-trap:` |
+| `cpu_trap_after_mov_ss_rejected` | a trap is taken after MOV SS | `AWB_MUTANT_TRAP_AFTER=0x8e` | `seq/trap-mov-ss-no-trap:` |
+| `cpu_trap_first_rejected` | a pending trap is taken ahead of an acceptable IRQ | `AWB_MUTANT_TRAP_FIRST` | `seq/irq-before-trap:` |
+| `cpu_hlt_wake_rejected` | an IRQ line wakes HLT with IF clear | `AWB_MUTANT_HLT_WAKE` | `seq/hlt-if0-stays-halted:` |
+
+The persistent mutants cover the new opcodes, the writable-flag filter of POPF and IRET (the only checks that see an unfiltered store, because the V20 vectors, the PUSHF image and the flag comparison all mask it), the trap, each inhibit window, the trap order and the HLT pin. Defects of INT n operand order, INTO with OF clear, the CX count of an ignored REP, the LOCK clock, the PUSHF image and the IRQ entry image were each shown to fail the CPU test in a scratch copy and are caught by the hand vectors and sequences named in their messages.
+
 ## Pending fixes
 
 These cases fail on the current core. `tests/cpu-manifest.h` names each one,
