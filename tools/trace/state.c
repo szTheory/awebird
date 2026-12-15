@@ -1,6 +1,10 @@
 /* Exact comparison for the generated 128 KiB test fixture on this host. */
 #include "machine_internal.h"
 
+#ifdef AWB_TRACE
+#include "trace.h"
+#endif
+
 #include <stdio.h>
 
 int main(void)
@@ -11,9 +15,15 @@ int main(void)
     if (!machine) return 1;
 
     awb_status status = awb_load_diagnostic(machine, rom, sizeof(rom));
+#ifdef AWB_TRACE
+    trace_audio_to(stderr);
+#endif
     for (unsigned i = 0; i < 4 && status == AWB_OK; ++i) {
         const awb_frame *frame;
-        status = awb_run_frame(machine, 0, &frame);
+        status = awb_run_frame(machine, i & 1 ? AWB_X2 : 0, &frame);
+#ifdef AWB_TRACE
+        if (status == AWB_OK) trace_audio_frame(machine, frame, i + 1);
+#endif
     }
 
     /* The generated fixture uses the inline ROM. Skip the allocator pointers. */

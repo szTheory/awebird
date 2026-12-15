@@ -57,6 +57,27 @@ to bank and EEPROM registers. Bank-window counts cover guest CPU accesses
 outside the firmware overlay. Interrupt events count accepted hardware
 interrupts by source and single-step traps.
 
+### Matched audio tracing
+
+Append `--audio` to `awebird-trace` to stream sound port accesses and one
+audio state and PCM summary per completed frame. To replay input, give the
+sampler an input file after the frame count. Use one unprefixed hexadecimal native
+button mask per frame, including a newline after each mask. Both samplers
+accept the same input file.
+
+```sh
+.local/stall-trace/build/awebird-trace .local/stall-trace/cart-a.ws \
+  .local/stall-trace/metis-aswan.bin 1200 .local/stall-trace/cart-a.inputs --audio \
+  > .local/stall-trace/cart-a-audio.txt
+```
+
+Sound-port events carry guest clocks, bus values and stored register bytes.
+Frame state includes the modeled channel 1 oscillator and routing state. PCM
+summaries count nonzero stereo frames, report signed extrema and give a SHA-256
+digest of interleaved signed 16-bit little-endian samples. Compare that digest
+with a callback capture on the same input schedule to verify delivery. Keep
+owner traces and input schedules under local aliases.
+
 ### UART polling regression
 
 A generated cartridge can reproduce a boot stall when the core returns a

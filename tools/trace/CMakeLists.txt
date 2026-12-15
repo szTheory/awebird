@@ -28,11 +28,14 @@ if(AWB_BUILD_TRACE)
   wrap_core_source(trace_cpu cpu awb_cpu_step=awb_cpu_step_real)
   wrap_core_source(trace_trap cpu_trap awb_cpu_take_pending=awb_cpu_take_pending_real)
 
+  add_library(trace_observers OBJECT trace.c audio.c "${core}/libretro/sha256.c")
+  target_include_directories(trace_observers PRIVATE
+    "${core}/src" "${core}/include" "${core}/libretro")
+  awb_warnings(trace_observers)
+
   trace_driver(awebird-trace)
-  target_sources(awebird-trace PRIVATE trace.c)
   target_compile_definitions(awebird-trace PRIVATE AWB_TRACE)
-  target_include_directories(awebird-trace PRIVATE "${core}/src")
-  target_link_libraries(awebird-trace PRIVATE trace_bus trace_cpu trace_trap)
+  target_link_libraries(awebird-trace PRIVATE trace_observers trace_bus trace_cpu trace_trap)
 
   enable_testing()
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -42,8 +45,8 @@ if(AWB_BUILD_TRACE)
     target_link_libraries(trace-state-${mode} PRIVATE awebird)
     awb_warnings(trace-state-${mode})
   endforeach()
-  target_sources(trace-state-traced PRIVATE trace.c)
-  target_link_libraries(trace-state-traced PRIVATE trace_bus trace_cpu trace_trap)
+  target_compile_definitions(trace-state-traced PRIVATE AWB_TRACE)
+  target_link_libraries(trace-state-traced PRIVATE trace_observers trace_bus trace_cpu trace_trap)
   add_test(NAME trace_selftest COMMAND Python3::Interpreter -B
     "${CMAKE_CURRENT_SOURCE_DIR}/selftest.py" $<TARGET_FILE:awebird-sample>
     $<TARGET_FILE:awebird-trace> $<TARGET_FILE:trace-state-plain>

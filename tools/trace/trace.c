@@ -69,6 +69,7 @@ uint8_t awb_in(const awb_machine *machine, uint8_t port)
     touch(&reads[port], machine->execution.clocks, value);
     ++total.reads;
     record(machine, "in", port, value);
+    trace_audio_access(machine, step_pc, false, port, value);
     return value;
 }
 
@@ -78,6 +79,7 @@ void awb_out(awb_machine *machine, uint8_t port, uint8_t value)
     ++total.writes;
     record(machine, "out", port, value);
     awb_out_real(machine, port, value);
+    trace_audio_access(machine, step_pc, true, port, value);
 }
 
 uint8_t awb_read(const awb_machine *machine, uint32_t address)
