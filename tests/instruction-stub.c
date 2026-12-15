@@ -16,7 +16,7 @@
     } while (0)
 
 /* Screen order is fixed by tools/generate-instructions.py. */
-static const char *const rows[] = {"cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf"};
+static const char *const rows[] = {"cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n"};
 enum { ROWS = sizeof(rows) / sizeof(rows[0]), RUN_FRAMES = 24, STATUS_X = 128 };
 
 typedef enum { PASSED, FAILED, NOT_RUN } row_status;

@@ -37,7 +37,7 @@ SCREEN_MAP = 0x0800
 LABEL_COLUMN, STATUS_COLUMN = 2, 16
 REVERSED = 1 << 9  # Palette 1.
 # Screen order is fixed. Both hosts read row i at tile row 1 + i.
-ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf")
+ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n")
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
 
@@ -53,6 +53,7 @@ class Row(Program):
         self.failures = []
         self.table_patches = []
         self.wrong = False
+        self.handler = 0
 
     def fail_if(self, condition):
         if self.wrong:
@@ -181,7 +182,11 @@ def check_in_ax_dx(p):
 def check_int3(p):
     p.store(HANDLER_COUNT, 0)
     p.emit(0xCC)  # int3
-    resume = p.offset  # the handler must see the address of the byte after INT3
+    require_entry(p, p.offset)  # the handler must see the address of the byte after INT3
+
+
+def require_entry(p, resume):
+    """One handler entry whose stacked IP is resume, with CS and the flag image intact."""
     p.word(0xA1, HANDLER_COUNT)  # mov ax, [count]
     p.require_ax(1)
     p.word(0xA1, HANDLER_IP)
@@ -191,6 +196,14 @@ def check_int3(p):
     p.word(0xA1, HANDLER_FLAGS)
     p.word(0x25, 0xF002)  # and ax, f002
     p.require_ax(0xF002)
+
+
+def check_int_n(p):
+    p.store(0x21 * 4, p.handler)  # vector 21h: handler offset, then its segment
+    p.store(0x21 * 4 + 2, PROGRAM_SEGMENT)
+    p.store(HANDLER_COUNT, 0)
+    p.emit(0xCD, 0x21)  # int 21h
+    require_entry(p, p.offset)  # the stacked IP follows the immediate byte
 
 
 def check_pushf(p):
@@ -211,14 +224,14 @@ def check_popf(p):
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
-    "int3": check_int3, "pushf": check_pushf, "popf": check_popf,
+    "int3": check_int3, "pushf": check_pushf, "popf": check_popf, "int-n": check_int_n,
 }
 
 
 def make_rom(wrong_row=None):
     p = Row()
     p.emit(0xE9, 0, 0)  # jmp over the handler block, patched below
-    handler = p.offset
+    handler = p.handler = p.offset
     # Shared software-interrupt handler: count the entry, copy the stacked
     # IP, CS and flags through BP (SS-relative), return.
     p.emit(0xFF, 0x06, HANDLER_COUNT & 0xFF, HANDLER_COUNT >> 8)  # inc word [count]

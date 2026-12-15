@@ -555,6 +555,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0xcc: /* INT3 */
         awb_cpu_enter_vector(m, 3);
         return 9;
+    case 0xcd: /* INT n: fetch the operand first so the stacked IP follows it */
+        byte = fetch_byte(m);
+        awb_cpu_enter_vector(m, byte);
+        return 10;
     case 0xcf:
         cpu->ip = pop(m);
         cpu->cs = pop(m);

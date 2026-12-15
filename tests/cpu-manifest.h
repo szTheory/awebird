@@ -189,7 +189,7 @@ static const struct {
     {0x8f, 0x8f, 0, "POP r/m16"},
     {0x9b, 0x9b, 0, "POLL"},
     {0xc8, 0xc8, 0, "PREPARE"},
-    {0xcd, 0xce, 0, "software interrupts"},
+    {0xce, 0xce, 0, "INTO"},
     {0xd4, 0xd5, 0, "BCD multiply and divide adjusts"},
     {0xd8, 0xdf, 0, "FPO1"},
     {0xf0, 0xf0, 0, "BUSLOCK prefix"},

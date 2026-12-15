@@ -57,6 +57,7 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/shl-cl2-of` | For a count above one, OF is CF xor the top bit of the result. AF is masked. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
 | `hand/push-sp` | PUSH SP stores the value SP has after the decrement. | Encoding: manual. Stored value: WSCpuTest. | MEDIUM |
 | `hand/int3` | `CC` enters vector 3: it pushes the flag image `F603` (stored `0603`), CS and the IP after the instruction, clears IF and TF, then loads IP and CS from 0000:000C. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
+| `hand/int-n` | `CD 21` enters vector `21h`: it pushes the flag image `F603` (stored `0603`), CS and the IP after the immediate byte (`0102`, not `0101`), clears IF and TF, then loads IP and CS from 0000:0084. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
 | `hand/pushf` | PUSHF pushes `F003` as bytes `03 F0` for a stored word `0003`: bits 15-12 and bit 1 come from the image, whatever the stored word holds. | Encoding and clocks: manual Table A-1. Image: manual Figure 3-1. | HIGH for the image |
 | `hand/popf` | POPF of `0CD5` stores CF, PF, AF, ZF, SF, DF and OF and leaves SP two higher. The fixed bits are not taken from the word. | Encoding and clocks: manual Table A-1. Writable mask `0FD5`: manual Figure 3-1. | HIGH for the image, MEDIUM for the filter |
 
@@ -74,6 +75,10 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/popf-raw-flags`, `seq/popf-raw-flags-bit1` | After POPF the stored flags word is `(word & 0FD5) \| 2`: `00D7` for `F0FF`, `0002` for `0000`. Checked on the raw stored word, because every other observer masks it. | Manual Figure 3-1 and the project flag decisions. | MEDIUM |
 | `seq/iret-raw-flags`, `seq/iret-raw-flags-bit1` | The same two raw expectations after IRET. | As above. | MEDIUM |
 | `seq/irq-then-iret` | A hardware entry, a handler of one IRET, and a return to the saved IP with IF set, 10 clocks for the IRET. | Encoding and clocks: manual Table A-1. | MEDIUM |
+| `seq/int-n-iret` | `INT 21h`, a handler of one `IRET` at 5000:0200, then the program resumes at `0102` (the byte after the operand) with the original flags `0603` and SP `1000`; the `IRET` step costs 10 clocks. | Encoding and clocks: manual Table A-1. Return: 8086 family. | MEDIUM |
+| `seq/clock-int3` | `CC` costs 9 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-int-n` | `CD n` costs 10 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-iret` | `CF` costs 10 clocks. | Manual Table A-1. | HIGH |
 
 ## HLT with interrupts disabled (INT-06)
 
