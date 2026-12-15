@@ -71,6 +71,13 @@ bool awb_cpu_aam(awb_cpu *cpu, uint8_t base)
     return false;
 }
 
+void awb_cpu_aad(awb_cpu *cpu, uint8_t base)
+{
+    uint8_t product = (uint8_t)(((cpu->r[AX] >> 8) * base) & 0xff);
+    uint8_t value = (uint8_t)awb_cpu_add_sub(cpu, (uint8_t)cpu->r[AX], product, 0x80, false, 0);
+    cpu->r[AX] = value;
+}
+
 uint16_t awb_cpu_add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,
                          bool subtract, unsigned carry)
 {

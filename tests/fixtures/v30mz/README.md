@@ -97,6 +97,10 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/aaa-af-in` | AAA on AX=`0105` with AF set adjusts although AL is below 10: AX becomes `020B` (`F057`). | Same. | MEDIUM |
 | `hand/aas-0a` | AAS on AX=`050A` (input OF and SF set): AX becomes `0404`, flags as AAA (`F057`). | Same, AAS section. | MEDIUM |
 | `hand/aas-05` | AAS on AX=`0305` (input OF and ZF set): AX unchanged, `F086`. | Same. | MEDIUM |
+| `hand/aad-16` | `D5 10` on AX=`0230`: AL=`30`+`02`*`10`=`50`, AH=`00`, PF set (`F006`). | Encoding: manual Table A-1. Flags: those of the 8-bit add that forms AL (WSCpuTest AAD section, facts only). The V20 vectors compare PF SF ZF only. | MEDIUM |
+| `hand/aad-10-carry` | `D5 0A` on AX=`01FE`: `FE`+`0A`=`108`, AL=`08`, AH=`00`, CF and AF set from the add, PF clear (`F013`). | Same. | MEDIUM |
+| `hand/aad-10-zero` | `D5 0A` on AX=`0A00` (input OF set): `0A`*`0A`=`64`, AX=`0064`, OF cleared by the add (`F002`). | Same. | MEDIUM |
+| `hand/aad-0` | `D5 00` is legal: the product is zero, AL stays `34`, AH is cleared, AX=`0034` (`F002`). It never takes the divide error. | Same. | MEDIUM |
 | `hand/aam-16` | `D4 10` on AL=`3C` gives AH=`03`, AL=`0C` (AX `030C`), PF set from AL, AF CF OF cleared from an input that has them set (`F006`). | Encoding: manual Table A-1. Flags: WSCpuTest. | MEDIUM |
 | `hand/aam-10` | `D4 0A` on AL=`3C` gives AH=`06`, AL=`00`, ZF and PF set, AF CF OF cleared (`F046`). | Same. | MEDIUM |
 | `hand/aam-0` | `D4 00` takes the divide error: vector 0 at `0000:0000` = `5000:0300`, stacked IP `0102` (the instruction after both bytes), stacked CS `1000`, AX unchanged, IF and TF cleared. The six status flags are hidden (mask `0700`, register row `hand/aam-0`) in the registers and in the stacked image. | Encoding: manual. Return address and flags: the next-instruction rule for divide errors (assumption A4); WSCpuTest says only that AX is not modified. | LOW (assumption A4) |
@@ -121,6 +125,7 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/clock-das` | `2F` costs 10 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-aaa` | `37` costs 9 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-aas` | `3F` costs 9 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-aad` | `D5 10` costs 6 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-aam` | `D4 0A` costs 17 clocks. | Manual Table A-1. | HIGH |
 | `seq/aam-0-entry` | `D4 00` with an interrupt table entry for vector 0 at `5000:0300`: one step enters the handler, the stack holds the flags image, CS `1000` and IP `0102`, and the step reports 25 clocks. Status flags hidden, as in `hand/aam-0`. | Entry sequence and clocks: manual Table 5-1 and p.57 for the interrupt entry; the return address and the 25-clock cost for a divide error are assumption A4. | LOW (assumption A4) |
 | `seq/clock-iret` | `CF` costs 10 clocks. | Manual Table A-1. | HIGH |

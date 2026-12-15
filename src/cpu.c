@@ -288,6 +288,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0x17: cpu->ss = pop(m); cpu->irq_inhibit = true; cpu->trap_inhibit = true; return 3;
     case 0x1e: push(m, cpu->ds); return 2;
     case 0x1f: cpu->ds = pop(m); return 3;
+    case 0xd5: awb_cpu_aad(cpu, fetch_byte(m)); return 6; /* AAD: any base, zero included */
     case 0x27: awb_cpu_daa(cpu); return 3; /* DAA */
     case 0xd4: /* AAM: the immediate is the divisor; zero takes the divide error. */
         byte = fetch_byte(m);
