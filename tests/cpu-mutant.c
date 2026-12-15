@@ -34,11 +34,66 @@
  *                                 restores the AF it had before
  *   AWB_MUTANT_SHIFT_OF_COUNT1_ONLY  OF is set only for a count of one: any other count
  *                                 of D0 to D3 restores the OF it had before
- *   AWB_MUTANT_MULU_ZF_FIXED      MUL (F6 /4, F7 /4) leaves ZF clear on both models */
+ *   AWB_MUTANT_MULU_ZF_FIXED      MUL (F6 /4, F7 /4) leaves ZF clear on both models
+ * Function-level mutants replace one function of src/cpu_arith.c (built under a _real
+ * name in a private object library) with a wrapper defined below:
+ *   AWB_MUTANT_FN_BOUND_UNSIGNED  BOUND compares value and bounds as unsigned numbers
+ *   AWB_MUTANT_FN_BOUND_EQUAL_OUT BOUND reports a fault on equality with a bound
+ *   AWB_MUTANT_FN_IDIV_B_M128_OK  IDIV byte accepts the quotient -128
+ *   AWB_MUTANT_FN_IDIV_W_M32768_OK IDIV word accepts the quotient -32768 */
 
 #include "cpu_internal.h"
 
 unsigned awb_cpu_step_real(awb_machine *machine);
+
+#if defined(AWB_MUTANT_FN_BOUND_UNSIGNED) || defined(AWB_MUTANT_FN_BOUND_EQUAL_OUT) || \
+    defined(AWB_MUTANT_FN_IDIV_B_M128_OK) || defined(AWB_MUTANT_FN_IDIV_W_M32768_OK)
+/* The three wrapped functions, each defined under its original name; all but the
+ * mutated one pass straight through to the renamed real function. */
+bool awb_cpu_bound_fault_real(int16_t value, int16_t lower, int16_t upper);
+bool awb_cpu_idiv8_real(awb_cpu *cpu, uint8_t divisor);
+bool awb_cpu_idiv16_real(awb_cpu *cpu, uint16_t divisor);
+
+bool awb_cpu_bound_fault(int16_t value, int16_t lower, int16_t upper)
+{
+#if defined(AWB_MUTANT_FN_BOUND_UNSIGNED)
+    return (uint16_t)value < (uint16_t)lower || (uint16_t)value > (uint16_t)upper;
+#elif defined(AWB_MUTANT_FN_BOUND_EQUAL_OUT)
+    return awb_cpu_bound_fault_real(value, lower, upper) || value == lower || value == upper;
+#else
+    return awb_cpu_bound_fault_real(value, lower, upper);
+#endif
+}
+
+bool awb_cpu_idiv8(awb_cpu *cpu, uint8_t divisor)
+{
+#ifdef AWB_MUTANT_FN_IDIV_B_M128_OK
+    if (divisor != 0 && (int16_t)cpu->r[AX] / (int8_t)divisor == -128) {
+        int64_t remainder = (int16_t)cpu->r[AX] % (int8_t)divisor;
+        uint16_t cf_of = cpu->flags & (FLAG_CF | FLAG_OF);
+        awb_cpu_logic_flags(cpu, 0x80, 0x80);
+        cpu->flags |= cf_of;
+        cpu->r[AX] = (uint16_t)(((uint8_t)remainder << 8) | 0x80);
+        return false;
+    }
+#endif
+    return awb_cpu_idiv8_real(cpu, divisor);
+}
+
+bool awb_cpu_idiv16(awb_cpu *cpu, uint16_t divisor)
+{
+#ifdef AWB_MUTANT_FN_IDIV_W_M32768_OK
+    int64_t dividend = (int32_t)(((uint32_t)cpu->r[DX] << 16) | cpu->r[AX]);
+    if (divisor != 0 && dividend / (int16_t)divisor == -32768) {
+        cpu->r[AX] = 0x8000;
+        cpu->r[DX] = (uint16_t)(dividend % (int16_t)divisor);
+        cpu->flags &= (uint16_t)~(FLAG_AF | FLAG_PF | FLAG_SF | FLAG_ZF);
+        return false;
+    }
+#endif
+    return awb_cpu_idiv16_real(cpu, divisor);
+}
+#endif
 
 unsigned awb_cpu_step(awb_machine *machine)
 {

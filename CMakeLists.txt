@@ -70,6 +70,21 @@ if(BUILD_TESTING)
   target_include_directories(awebird-cpu-renamed PRIVATE include src)
   target_compile_definitions(awebird-cpu-renamed PRIVATE awb_cpu_step=awb_cpu_step_real)
   awb_warnings(awebird-cpu-renamed)
+
+  # Function-level mutants replace one decision inside src/cpu_arith.c. The wrapped
+  # functions are renamed to _real in a private copy of that file, and the step
+  # rename is applied again to src/cpu.c and src/cpu_trap.c, so a wrapper in the shim
+  # takes the original name in that executable only and no shipped target sees it.
+  add_library(awebird-cpu-arith-real OBJECT src/cpu_arith.c)
+  target_include_directories(awebird-cpu-arith-real PRIVATE include src)
+  target_compile_definitions(awebird-cpu-arith-real PRIVATE
+    awb_cpu_idiv8=awb_cpu_idiv8_real awb_cpu_idiv16=awb_cpu_idiv16_real
+    awb_cpu_bound_fault=awb_cpu_bound_fault_real)
+  awb_warnings(awebird-cpu-arith-real)
+  add_library(awebird-cpu-wrapped OBJECT src/cpu.c src/cpu_trap.c)
+  target_include_directories(awebird-cpu-wrapped PRIVATE include src)
+  target_compile_definitions(awebird-cpu-wrapped PRIVATE awb_cpu_step=awb_cpu_step_real)
+  awb_warnings(awebird-cpu-wrapped)
   foreach(mutant drop nop)
     string(TOUPPER ${mutant} kind)
     add_executable(awebird-cpu-${mutant} tests/cpu-mutant.c)
@@ -168,6 +183,19 @@ if(BUILD_TESTING)
   awb_cpu_mutant(shift_af_count0 AWB_MUTANT_SHIFT_AF_COUNT0 "hand/shl-count0-af-of: ")
   awb_cpu_mutant(shift_of_count1_only AWB_MUTANT_SHIFT_OF_COUNT1_ONLY "hand/shl-cl2-of: ")
   awb_cpu_mutant(mulu_zf_fixed AWB_MUTANT_MULU_ZF_FIXED "hand/mulu-ff-sphinx: ")
+
+  # Function-level mutants: the shim wraps one function of src/cpu_arith.c.
+  function(awb_cpu_fn_mutant name definition pattern)
+    add_executable(awebird-cpu-mutant-${name} tests/cpu-mutant.c)
+    target_include_directories(awebird-cpu-mutant-${name} PRIVATE include src)
+    target_compile_definitions(awebird-cpu-mutant-${name} PRIVATE ${definition})
+    target_link_libraries(awebird-cpu-mutant-${name} PRIVATE awebird-cpu-harness
+      awebird-cpu-wrapped awebird-cpu-arith-real)
+    awb_warnings(awebird-cpu-mutant-${name})
+    add_test(NAME cpu_${name}_rejected COMMAND "${CMAKE_COMMAND}" "-DPATTERN=${pattern}"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-mutant-${name}>)
+  endfunction()
+  awb_cpu_fn_mutant(bound_unsigned AWB_MUTANT_FN_BOUND_UNSIGNED "hand/bound-negative-in: ")
 
   # expect-failure refuses arguments that a CMake list would split or drop.
   foreach(bad empty semicolon)

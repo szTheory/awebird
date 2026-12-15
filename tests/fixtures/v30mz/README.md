@@ -305,7 +305,7 @@ depends on the answer.
 
 ## Mutant tests
 
-Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `CMakeLists.txt` as `cpu_<name>_rejected`. The test passes only when the CPU test exits with status 1 and prints a message that matches the pattern, which names the opcode or the sequence id the mutant breaks. A group form (the `/n` of F6 and F7) is dropped or turned into a no-op by `AWB_MUTANT_DROP_SUB` and `AWB_MUTANT_NOP_SUB` with `AWB_MUTANT_SUB`, which pick the form by the ModRM reg field after any segment override, LOCK or REP prefix. The three earlier mutants of INC AX and OUT DX,AL (`cpu_drop_rejected`, `cpu_nop_rejected`, `cpu_skip_out_rejected`) are unchanged.
+Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `CMakeLists.txt` as `cpu_<name>_rejected`. The test passes only when the CPU test exits with status 1 and prints a message that matches the pattern, which names the opcode or the sequence id the mutant breaks. A group form (the `/n` of F6 and F7) is dropped or turned into a no-op by `AWB_MUTANT_DROP_SUB` and `AWB_MUTANT_NOP_SUB` with `AWB_MUTANT_SUB`, which pick the form by the ModRM reg field after any segment override, LOCK or REP prefix. A function-level mutant replaces one decision inside the core (an IDIV range edge or a BOUND compare rule): the three functions are renamed in a private copy of the arithmetic source and a wrapper in the shim takes the original name, so the renamed function is replaced in that executable only. The three earlier mutants of INC AX and OUT DX,AL (`cpu_drop_rejected`, `cpu_nop_rejected`, `cpu_skip_out_rejected`) are unchanged.
 
 | Test | Defect modelled | Definition | Pattern |
 | --- | --- | --- | --- |
@@ -362,6 +362,7 @@ Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `
 | `cpu_shift_af_count0_rejected` | a shift restores AF at a masked count of zero | `AWB_MUTANT_SHIFT_AF_COUNT0` | `hand/shl-count0-af-of:` |
 | `cpu_shift_of_count1_only_rejected` | a shift sets OF only for a count of one | `AWB_MUTANT_SHIFT_OF_COUNT1_ONLY` | `hand/shl-cl2-of:` |
 | `cpu_mulu_zf_fixed_rejected` | MUL leaves ZF clear on both console models | `AWB_MUTANT_MULU_ZF_FIXED` | `hand/mulu-ff-sphinx:` |
+| `cpu_bound_unsigned_rejected` | BOUND compares the value and the bounds as unsigned numbers | `AWB_MUTANT_FN_BOUND_UNSIGNED` | `hand/bound-negative-in:` |
 
 The persistent mutants cover the new opcodes, the writable-flag filter of POPF and IRET (the only checks that see an unfiltered store, because the V20 vectors, the PUSHF image and the flag comparison all mask it), the trap, each inhibit window, the trap order and the HLT pin. Defects of INT n operand order, INTO with OF clear, the CX count of an ignored REP, the LOCK clock, the PUSHF image and the IRQ entry image were each shown to fail the CPU test in a scratch copy and are caught by the hand vectors and sequences named in their messages.
 
