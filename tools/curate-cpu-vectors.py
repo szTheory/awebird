@@ -308,7 +308,9 @@ def flags_mask(metadata, case, found):
     if count == 1:
         mask |= OF
     width = 16 if found.opcode & 1 else 8
-    if count is not None and found.reg in (4, 5, 7) and 1 < count < width:
+    # The corpus metadata also ignores CF after D2 and D3, where it is defined
+    # for a shift below the operand width.
+    if count is not None and found.reg in (4, 5, 7) and 1 <= count < width:
         mask |= CF
     return mask
 

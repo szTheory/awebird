@@ -70,11 +70,12 @@ groups). Ignored flags:
 | `C0 C1 D2 D3 /0`-`/3` | OF when the count is not 1 | defined only for a count of one |
 | `C0 C1 /4 /5 /7` | AF; OF when the count is not 1 | AF is undefined after a shift and OF is defined only for a count of one |
 | `D0 D1 /4 /5 /7` | AF | undefined after a shift |
-| `D2 D3 /4 /5 /7` | AF; OF when the count is not 1; CF when the count is 1, or at least the operand width | `metadata.json` ignores CF, which is restored only for counts above 1 and below the width |
+| `D2 D3 /4 /5 /7` | AF; OF when the count is not 1; CF when the count is at least the operand width | `metadata.json` ignores CF, which is restored for counts from 1 to below the width |
 
 Two rules add bits back to the upstream mask: OF is compared for `C0 C1 D0-D3`
-when the count is 1, and CF is compared for `/4 /5 /7` when the count is above 1
-and below the operand width.
+when the count is 1, and CF is compared for `/4 /5 /7` when the count is at least
+1 and below the operand width. For those counts CF is the last bit shifted out
+(WSCpuTest, `SHL`, `SHR` and `SAR` sections).
 
 ## Exclusions
 
