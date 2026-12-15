@@ -59,4 +59,17 @@ if(BUILD_TESTING)
     add_test(NAME libretro_wondersnake COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-wondersnake.py"
       "$<TARGET_FILE:awebird_libretro>" "${AWB_WONDERSNAKE_FIXTURE}" --sphinx "${AWB_METIS_COLOR_FIRMWARE}")
   endif()
+  if(AWB_METIS_FIRMWARE AND AWB_METIS_COLOR_FIRMWARE)
+    set(replay_tool Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-replay.py")
+    set(replay_inputs --carts "${CMAKE_CURRENT_BINARY_DIR}"
+      --aswan "${AWB_METIS_FIRMWARE}" --sphinx "${AWB_METIS_COLOR_FIRMWARE}"
+      --baseline "${PROJECT_SOURCE_DIR}/tests/fixtures/replay-v1.7.json")
+    add_test(NAME replay_baseline COMMAND ${replay_tool}
+      "$<TARGET_FILE:awebird_libretro>" ${replay_inputs} --set generated)
+    if(AWB_CHIPS1_FIXTURE AND AWB_WONDERSNAKE_FIXTURE)
+      add_test(NAME replay_baseline_open COMMAND ${replay_tool}
+        "$<TARGET_FILE:awebird_libretro>" ${replay_inputs} --set open
+        --chips1 "${AWB_CHIPS1_FIXTURE}" --wondersnake "${AWB_WONDERSNAKE_FIXTURE}")
+    endif()
+  endif()
 endif()
