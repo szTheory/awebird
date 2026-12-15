@@ -145,6 +145,15 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/bound-in-range` | `62 06 00 02` BOUND AX,[0200], bounds `[0001, 000A]` at DS:`0200`, AX=`0005`: no register, flag or memory change, IP `0104` (mask `0FD5`). | Encoding: manual Table A-1. Range rule: Sacred Tech Scroll, WSCpuTest facts, V20 corpus. | MEDIUM |
 | `hand/bound-below` | Same bounds, AX=`0000`: vector 5 is taken at `5000:0300`; the stacked IP is `0104` (the instruction after the BOUND), CS `1000`, flags `FAD7`; IF and TF cleared. | Return address: V20 data (see "BOUND"); the manual is silent. | MEDIUM |
 | `hand/bound-above` | Same bounds, AX=`000B`: vector 5 is taken, stacked IP `0104`. | Same. | MEDIUM |
+| `hand/bound-lower-eq` | BOUND AX,[0200], bounds `[0001, 000A]`, AX=`0001`: equal to the lower bound is in range; nothing changes. | Range rule: Sacred Tech Scroll, V20 corpus. | MEDIUM |
+| `hand/bound-upper-eq` | Same bounds, AX=`000A`: equal to the upper bound is in range. | Same. | MEDIUM |
+| `hand/bound-negative-in` | Bounds `[FFFB, 000A]` (-5 to 10), AX=`FFFF` (-1): in range; an unsigned compare would fault. Mutation check: an unsigned compare in a scratch copy fails this vector. | "comparison of values are done with signed values" (WSCpuTest README, a fact restated), Sacred Tech Scroll. | MEDIUM |
+| `hand/bound-negative-below` | Same bounds, AX=`FFFA` (-6): below the lower bound, vector 5 taken, stacked IP `0104`. | Same. | MEDIUM |
+| `hand/bound-lower-gt-upper` | Bounds `[000A, 0001]` (lower above upper), AX=`0005`: below the lower bound, taken; an inverted range is always out of range. | Same; follows from the two compares. | MEDIUM |
+| `hand/bound-reg-bx` | `62 1E 00 02` BOUND BX,[0200], AX=`0005` in range and BX=`0020` out of range: taken, so the ModRM reg field names the operand. | Encoding: manual Table A-1 (CHKIND reg16, mem32). | MEDIUM |
+| `hand/bound-bp-ss` | `62 46 00` BOUND AX,[BP+0], BP=`0300`: the BP base defaults to SS, so the in-range bounds at SS:`0300` (`40300`) apply, not the out-of-range bounds at DS:`0300` (`20300`). Not taken, IP `0103`. | Default segment rule shared with the other ModRM forms (manual). | MEDIUM |
+| `hand/bound-es-override` | `26 62 06 00 02` ES: BOUND AX,[0200]: in-range bounds at ES:`0200` (`30200`) win over the out-of-range bounds at DS:`0200`. Not taken, IP `0105`. | Segment prefix rule (manual). | MEDIUM |
+| `hand/bound-offset-wrap` | `62 06 FE FF` BOUND AX,[FFFE]: lower bound from `2FFFE-2FFFF`, upper bound from offset `0000` (linear `20000`), not `30000`; AX=`0005`, not taken. | Same 16-bit offset rule as LES in this core; manual silent on the wrap. | LOW to MEDIUM |
 
 ### Sequences
 
@@ -253,6 +262,20 @@ A divide error (a zero divisor, or a quotient that does not fit) enters vector 0
 | `seq/div-error-iret` | A handler of one IRET at `5000:0300`: after step 2 execution is back at IP `0102` (the instruction after the DIV) with CS `1000`, SP `1000` and the original flags `0603`; IRET costs 10 clocks. The six status flags are hidden in the stacked image. | IRET: manual Table A-1. Return address: see "Divide error entry" (V20 data, two cited tests; the manual is silent). | MEDIUM |
 
 The 25-clock entry stays an unverified default (assumption A4, MEDIUM-LOW): the manual's Table 5-1 gives the entry cost and does not say whether the failing instruction's own clocks add to it.
+
+## BOUND
+
+`62 /r` with a memory operand (CHKIND reg16, mem32): the word at the effective address is the signed lower bound and the word at the effective address plus two (16-bit offset, same segment) is the signed upper bound. The register named by the ModRM reg field is compared as a signed value; equal to either bound is in range, and a lower bound above the upper bound is always out of range. In range the instruction changes nothing and takes 13 clocks (manual Table A-1). Out of range it enters vector 5 like `INT 5`: flags, CS and IP are pushed with the flags as they were at entry, IF and TF are cleared, and the entry costs 20 clocks (manual Table A-1). The register form (mod=3) and the undocumented bytes stay unsupported.
+
+The stacked return address is the instruction after the BOUND (prefixes, ModRM and displacement included). That rests on the V20 corpus, where all 8,367 taken cases push IP plus the instruction length with the flags unchanged; the manual is silent (decision D6, MEDIUM). The signed compare is stated by the WonderSwan CPU test README (a fact restated here) and the Sacred Tech Scroll.
+
+### BOUND sequences
+
+| ID | Expected behavior | Source | Confidence |
+| --- | --- | --- | --- |
+| `seq/clock-bound-in` | BOUND AX,[0200] with AX=`0005` inside `[0001, 000A]`: one step, 13 clocks, nothing else changes. | Manual Table A-1. | MEDIUM |
+| `seq/clock-bound-out` | AX=`0000` below the lower bound: one step enters vector 5 at `5000:0300`, 20 clocks; stacked IP `0104`, CS `1000`, flags image `F603`, SP `0FFA`, IF cleared in the live flags. | Clocks: manual Table A-1. Return address: see above (V20 data; manual silent). | MEDIUM |
+| `seq/bound-iret-resumes` | The same fault with a one-byte IRET handler: step 2 returns to IP `0104` with CS `1000`, SP `1000` and the flags from before the BOUND; IRET costs 10 clocks. | IRET: manual Table A-1; return address as above. | MEDIUM |
 
 ## HLT with interrupts disabled (INT-06)
 
