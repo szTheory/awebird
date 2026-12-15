@@ -96,6 +96,23 @@ if(BUILD_TESTING)
     endif()
   endif()
 
+  set(AWB_METIS_COLOR_FIRMWARE "" CACHE FILEPATH "Stock pinned Metis SPHINX 8 KiB firmware")
+  set(AWB_WONDERSNAKE_FIXTURE "" CACHE FILEPATH "Path to the pinned Wondersnake source build")
+  if(AWB_WONDERSNAKE_FIXTURE AND NOT AWB_METIS_COLOR_FIRMWARE)
+    message(FATAL_ERROR "AWB_WONDERSNAKE_FIXTURE requires AWB_METIS_COLOR_FIRMWARE")
+  endif()
+  if(AWB_METIS_COLOR_FIRMWARE)
+    file(SHA256 "${AWB_METIS_COLOR_FIRMWARE}" color_firmware_sha)
+    if(NOT color_firmware_sha STREQUAL "469d028988c1fe4f5ce5de21cb8aeeb5ebe4baa367c2e5d691b754b843c551a4")
+      message(FATAL_ERROR "AWB_METIS_COLOR_FIRMWARE must contain the pinned stock Metis SPHINX build")
+    endif()
+    set(color_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-color.wsc")
+    add_custom_command(OUTPUT "${color_cart}"
+      COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-color-diagnostic.py" "${color_cart}"
+      DEPENDS tools/generate-color-diagnostic.py tools/wonderswan_rom.py VERBATIM)
+    add_custom_target(color_cartridge ALL DEPENDS "${color_cart}")
+  endif()
+
   awb_machine_library(awebird_wrong_line)
   target_compile_definitions(awebird_wrong_line PRIVATE AWB_TEST_DELAY_LINE_IRQ)
   add_executable(awebird-wrong-line tests/diagnostic.c)

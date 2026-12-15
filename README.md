@@ -92,6 +92,22 @@ With pinned `AWB_METIS_FIRMWARE` configured, run
 The test links a standalone consumer against the relocated package and
 verifies a guest-written SRAM marker after a clean exit and fresh process.
 
+### Cold-boot a Color cartridge with SPHINX
+
+Create `AWB_LF_COLOR_PROFILE` and call the same typed loader with separate
+cartridge and 8 KiB SPHINX firmware spans. This profile accepts battery-free
+cartridges and reports `LF_VIDEO_RGB24`. Each 224 × 144 frame is in guest
+raster order, with red, green and blue bytes for each pixel. Use a stride of
+at least 672 bytes and capacity for 143 strides plus 672 bytes. Audio and
+guest input use the same cadence and bit layout as the original profiles.
+
+Configure with `AWB_METIS_COLOR_FIRMWARE` and `AWB_METIS_FIRMWARE` to test
+admission, pixel order and output bounds through the relocated package.
+Set `AWB_WONDERSNAKE_FIXTURE` to the
+[pinned Wondersnake source build](tests/fixtures/wondersnake/README.md)
+to replay the reference turn, straight path and idle title through that
+same installed consumer. Run `ctest --test-dir build-native -R '^native_color_relocated$' --output-on-failure`.
+
 ## Boot open firmware and test SRAM
 
 [Metis IPL](https://github.com/asiekierka/metis-ipl) is a CC0 replacement

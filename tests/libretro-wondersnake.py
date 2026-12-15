@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import tempfile
 
 from libretro_frontend import FACE_A, SHOULDER_R, Frontend
@@ -84,18 +85,46 @@ def capture(core, rom, root, mode, reference):
         front.close()
 
 
-def run(core, rom, sphinx, reference, capture_dir):
-    core = core.resolve()
-    cart_sha = digest(rom.read_bytes())
-    assert cart_sha == FIXTURE_SHA, "Expected the pinned Wondersnake source build"
+def capture_native(consumer, rom, sphinx, mode):
+    commands = []
+    for frame in range(1, max(CAPTURES) + 1):
+        buttons = 0
+        if mode != "idle" and any(start <= frame <= end for start, end in ENTRY):
+            buttons |= 1 << 10  # Guest A
+        if mode == "turn" and TURN[0] <= frame <= TURN[1]:
+            buttons |= 1 << 6   # Guest X3
+        commands.append(f"{buttons} {int(frame in CAPTURES)}\n")
+    completed = subprocess.run(
+        [consumer, "replay", rom, sphinx], input="".join(commands).encode(),
+        stdout=subprocess.PIPE, check=True, timeout=60,
+    )
+    extent = WIDTH * HEIGHT * 3
+    assert len(completed.stdout) == len(CAPTURES) * extent
+    return {name: completed.stdout[i * extent:(i + 1) * extent]
+            for i, name in enumerate(CAPTURES.values())}
+
+
+def capture_libretro_runs(core, rom, sphinx, reference):
     with tempfile.TemporaryDirectory(prefix="awebird-wondersnake-replay-") as temp:
         root = Path(temp)
         if sphinx:
             shutil.copyfile(sphinx, root / "awebird-sphinx.bin")
-        turned = capture(core, rom, root, "turn", reference)
-        assert turned == capture(core, rom, root, "turn", reference), "Cold-boot runs diverged"
-        straight = capture(core, rom, root, "straight", reference)
-        idle = capture(core, rom, root, "idle", reference)
+        return [capture(core, rom, root, mode, reference)
+                for mode in ("turn", "turn", "straight", "idle")]
+
+
+def run(core, rom, sphinx, reference, capture_dir, native=False):
+    core = core.resolve()
+    cart_sha = digest(rom.read_bytes())
+    assert cart_sha == FIXTURE_SHA, "Expected the pinned Wondersnake source build"
+    if native:
+        turned, repeated, straight, idle = (
+            capture_native(core, rom, sphinx, mode)
+            for mode in ("turn", "turn", "straight", "idle")
+        )
+    else:
+        turned, repeated, straight, idle = capture_libretro_runs(core, rom, sphinx, reference)
+    assert turned == repeated, "Cold-boot runs diverged"
 
     assert digest(turned["title"]) == TITLE_SHA, "Wondersnake title did not appear"
     assert digest(idle["after_turn"]) == IDLE_TITLE_SHA, "No-input run did not stay on the title"
@@ -117,7 +146,7 @@ def run(core, rom, sphinx, reference, capture_dir):
             (capture_dir / f"{name}.ppm").write_bytes(f"P6\n{WIDTH} {HEIGHT}\n255\n".encode() + raster)
     return {
         "cart_sha256": cart_sha,
-        "core_sha256": digest(core.read_bytes()),
+        ("consumer_sha256" if native else "core_sha256"): digest(core.read_bytes()),
         "sphinx_sha256": digest(sphinx.read_bytes()) if sphinx else None,
         "entry_frames": ENTRY, "down_frames": TURN, "capture_frames": CAPTURES,
         "rgb_sha256": {name: digest(raster) for name, raster in scenes.items()},
@@ -127,10 +156,14 @@ def run(core, rom, sphinx, reference, capture_dir):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("core", type=Path)
+    parser.add_argument("core", type=Path, help="Libretro core or installed native consumer")
     parser.add_argument("rom", type=Path)
     boot = parser.add_mutually_exclusive_group(required=True)
     boot.add_argument("--sphinx", type=Path, help="Stock SPHINX Metis for AweBird")
     boot.add_argument("--reference", action="store_true", help="Beetle WonderSwan cartridge startup")
     parser.add_argument("--capture-dir", type=Path)
-    print(json.dumps(run(**vars(parser.parse_args())), indent=2, sort_keys=True))
+    parser.add_argument("--native", action="store_true", help="Run the installed RGB24 consumer")
+    args = parser.parse_args()
+    if args.native and not args.sphinx:
+        parser.error("--native requires --sphinx")
+    print(json.dumps(run(**vars(args)), indent=2, sort_keys=True))

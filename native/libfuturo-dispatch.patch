@@ -93,19 +93,18 @@
    if (request->video_capacity_bytes < video_extent ||
        request->audio_capacity_samples < audio_samples) {
      return LF_BUFFER_TOO_SMALL;
-@@ -314,6 +324,11 @@
+@@ -314,6 +324,10 @@
      return LF_INVALID_ARGUMENT;
    }
    *out = (lf_profile){.struct_size = sizeof(*out)};
 +#if defined(LF_HAS_AWEBIRD)
-+  if (lf_awebird_matches(profile_id)) {
-+    return lf_awebird_profile(lf_awebird_is_cartridge(profile_id), configuration_id, out);
-+  }
++  const lf_awebird_config *config = lf_awebird_find_config(profile_id);
++  if (config) return lf_awebird_profile(config, configuration_id, out);
 +#endif
    if (is_synthetic_profile(profile_id)) {
      if (configuration_id != NULL) {
        return LF_UNSUPPORTED;
-@@ -321,7 +336,7 @@
+@@ -321,7 +335,7 @@
      fill_synthetic_profile(out);
      return LF_OK;
    }
@@ -114,26 +113,25 @@
    if (is_nesturbator_profile(profile_id)) {
      if (configuration_id != NULL) {
        return LF_UNSUPPORTED;
-@@ -352,6 +367,12 @@
+@@ -352,6 +366,10 @@
      return LF_INVALID_ARGUMENT;
    }
    *supported = 0U;
 +#if defined(LF_HAS_AWEBIRD)
-+  if (lf_awebird_matches(profile_id)) {
-+    return lf_awebird_capability(lf_awebird_is_cartridge(profile_id),
-+                                  configuration_id, capability, supported);
-+  }
++  const lf_awebird_config *config = lf_awebird_find_config(profile_id);
++  if (config) return lf_awebird_capability(config, configuration_id, capability, supported);
 +#endif
    if (!is_synthetic_profile(profile_id) && !is_nesturbator_profile(profile_id) &&
        !is_muhtari_profile(profile_id) && !is_gabbaboy_profile(profile_id)) {
      return LF_INVALID_ARGUMENT;
-@@ -472,7 +493,12 @@
+@@ -472,7 +490,13 @@
      return LF_INVALID_ARGUMENT;
    }
    *out = NULL;
 -  if (!is_synthetic_profile(profile_id) && !is_nesturbator_profile(profile_id) &&
 +#if defined(LF_HAS_AWEBIRD)
-+  const bool awebird_profile = lf_awebird_matches(profile_id);
++  const lf_awebird_config *config = lf_awebird_find_config(profile_id);
++  const bool awebird_profile = config != NULL;
 +#else
 +  const int awebird_profile = 0;
 +#endif
@@ -141,19 +139,19 @@
        !is_muhtari_profile(profile_id) && !is_gabbaboy_profile(profile_id)) {
      return LF_INVALID_ARGUMENT;
    }
-@@ -496,6 +522,20 @@
+@@ -496,6 +520,20 @@
    instance->allocate = allocate;
    instance->deallocate = deallocate;
    instance->allocator_context = allocator_context;
 +#if defined(LF_HAS_AWEBIRD)
-+  if (lf_awebird_matches(profile_id)) {
++  if (config) {
 +    const awb_allocator allocator = {allocate, deallocate, allocator_context};
 +    instance->awebird.machine = awb_create(&allocator);
 +    if (instance->awebird.machine == NULL) {
 +      deallocate(allocator_context, instance);
 +      return LF_RESOURCE_EXHAUSTED;
 +    }
-+    instance->awebird.cartridge = lf_awebird_is_cartridge(profile_id);
++    instance->awebird.config = config;
 +    instance->owner_kind = LF_OWNER_AWEBIRD;
 +    *out = instance;
 +    return LF_OK;
@@ -162,7 +160,7 @@
    if (is_synthetic_profile(profile_id)) {
      instance->owner_kind = LF_OWNER_SYNTHETIC;
      instance->media = allocate(allocator_context, LF_SYNTHETIC_MEDIA_EXTENT);
-@@ -545,7 +585,7 @@
+@@ -545,7 +583,7 @@
    }
  #endif
 
@@ -171,7 +169,7 @@
    instance->owner_kind = LF_OWNER_NESTURBATOR;
    {
      const lf_status status = lf_nesturbator_create(
-@@ -586,7 +626,12 @@
+@@ -586,7 +624,12 @@
    if (instance == NULL || input == NULL) {
      return LF_INVALID_ARGUMENT;
    }
@@ -185,7 +183,7 @@
    if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
      return lf_nesturbator_set_input(instance->nesturbator, input);
    }
-@@ -609,6 +654,24 @@
+@@ -609,6 +652,24 @@
    return LF_OK;
  }
 
@@ -210,7 +208,7 @@
  lf_status lf_load(lf_instance *instance, const lf_load_request *request,
                    lf_load_result *out) {
    if (out == NULL || out->struct_size != sizeof(*out)) {
-@@ -618,7 +681,12 @@
+@@ -618,7 +679,12 @@
      *out = (lf_load_result){.struct_size = sizeof(*out)};
      return LF_INVALID_ARGUMENT;
    }
@@ -224,7 +222,7 @@
    if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
      return lf_nesturbator_load(instance->nesturbator, request, out);
    }
-@@ -674,7 +742,12 @@
+@@ -674,7 +740,12 @@
    if (out == NULL || out->struct_size != sizeof(*out)) {
      return LF_INVALID_ARGUMENT;
    }
@@ -238,7 +236,7 @@
    if (instance != NULL && instance->owner_kind == LF_OWNER_NESTURBATOR) {
      return lf_nesturbator_advance(instance->nesturbator, request, out);
    }
-@@ -710,7 +783,12 @@
+@@ -710,7 +781,12 @@
        destination == NULL) {
      return LF_INVALID_ARGUMENT;
    }
@@ -252,7 +250,7 @@
    if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
      return lf_nesturbator_copy_media(instance->nesturbator, destination,
                                       capacity_bytes, out);
-@@ -747,7 +825,12 @@
+@@ -747,7 +823,12 @@
        source == NULL || extent_bytes == 0U) {
      return LF_INVALID_ARGUMENT;
    }
@@ -266,7 +264,7 @@
    if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
      return lf_nesturbator_import_media(instance->nesturbator, identity,
                                         source, extent_bytes);
-@@ -784,7 +867,7 @@
+@@ -784,7 +865,7 @@
    if (instance == NULL || required_bytes == NULL) {
      return LF_INVALID_ARGUMENT;
    }
@@ -275,7 +273,7 @@
    if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
      return lf_nesturbator_get_snapshot_size(instance->nesturbator,
                                               required_bytes);
-@@ -806,10 +889,13 @@
+@@ -806,10 +887,13 @@
 
  lf_status lf_capture_snapshot(lf_instance *instance, uint8_t *destination,
                                size_t capacity_bytes) {
@@ -290,7 +288,7 @@
    if (instance->owner_kind == LF_OWNER_NESTURBATOR) {
      return lf_nesturbator_capture_snapshot(instance->nesturbator,
                                              destination, capacity_bytes);
-@@ -835,7 +921,7 @@
+@@ -835,7 +919,7 @@
    if (instance == NULL || source == NULL || extent_bytes == 0U) {
      return LF_INVALID_ARGUMENT;
    }

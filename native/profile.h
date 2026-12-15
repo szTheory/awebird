@@ -4,19 +4,20 @@
 #include <awebird/machine.h>
 #include <awebird/libfuturo.h>
 
+typedef struct lf_awebird_config lf_awebird_config;
+
 typedef struct {
     awb_machine *machine;
     uint64_t frames;
     uint32_t buttons;
     bool loaded;
-    bool cartridge;
+    const lf_awebird_config *config;
 } lf_awebird;
 
-bool lf_awebird_matches(const char *profile_id);
-bool lf_awebird_is_cartridge(const char *profile_id);
-lf_status lf_awebird_profile(bool cartridge, const char *configuration_id, lf_profile *out);
-lf_status lf_awebird_capability(bool cartridge, const char *configuration_id, lf_capability capability,
-                                uint32_t *supported);
+const lf_awebird_config *lf_awebird_find_config(const char *profile_id);
+lf_status lf_awebird_profile(const lf_awebird_config *config, const char *configuration_id, lf_profile *out);
+lf_status lf_awebird_capability(const lf_awebird_config *config, const char *configuration_id,
+                                lf_capability capability, uint32_t *supported);
 lf_status lf_awebird_input(lf_awebird *state, const lf_input *input);
 lf_status lf_awebird_load(lf_awebird *state, const lf_load_request *request,
                           lf_load_result *out);
