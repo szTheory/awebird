@@ -50,7 +50,7 @@ the other registers zero and flags `F002` unless a case says otherwise.
 
 | ID | Expected behavior | Source | Confidence |
 | --- | --- | --- | --- |
-| `hand/shl-count0` | A count of zero sets SF, ZF and PF from the value and keeps CF. AF and OF are masked. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
+| `hand/shl-count0` | A count of zero sets SF, ZF and PF from the value, keeps CF and, with AF clear in the input, leaves AF clear; OF follows the formula on the unchanged value. All flags compared. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/shr-count0` | As above, for SHR. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/sar-count0` | As above, for SAR. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/daa-9a-af` | AL=`9A` with AF set adds `06` and `60`. OF is masked. | Encoding: manual. The WSCpuTest DAS section says AL > `99` is compared first and describes DAA as the same calculation, so applying that order to DAA is an inference. | MEDIUM |
@@ -62,7 +62,17 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/daa-7a-of` | AL=`7A` adjusts to `80` and sets OF, as the addition would. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
 | `hand/mulu-aswan` | MULU clears AF, PF and SF, and clears ZF on ASWAN. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/mulu-sphinx` | MULU clears AF, PF and SF, and sets ZF on SPHINX. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
-| `hand/shl-cl2-of` | For a count above one, OF is CF xor the top bit of the result. AF is masked. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
+| `hand/shl-cl2-of` | For a count above one, OF is CF xor the top bit of the result. All flags compared. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
+| `hand/shl-count0-af-of` | SHL AL,CL with CL=0, AL=`80`, AF set: SF set, CF kept, AF cleared, OF = CF xor top bit = 1 (`F882`). | Encoding: manual Table A-1. Count-zero rules: WSCpuTest, an unverified default. | LOW to MEDIUM |
+| `hand/shr-count0-af-of` | SHR AL,CL with CL=0, AL=`40`, CF and AF set: CF kept, AF cleared, OF = top bit xor next lower bit = 1 (`F803`). | Same. | LOW to MEDIUM |
+| `hand/rol-count0-of` | ROL AL,CL with CL=0, AL=`C0`, AF set: AF, SF, ZF and PF untouched, OF = CF xor top bit = 1 (`F812`). | Same. | LOW to MEDIUM |
+| `hand/rol-cl2-of` | ROL `20` by 2 gives `80`, CF 0, OF 1. | Encoding: manual. OF formula: WSCpuTest. | MEDIUM |
+| `hand/ror-cl2-of` | ROR `02` by 2 gives `80`, CF 1, OF = 1 xor bit 6 (0) = 1. | Same. | MEDIUM |
+| `hand/shl-cl33-as-1` | A count of 33 masks to 1: SHL `40` gives `80`, OF 1. | Count mask: 8086 family and WSCpuTest. | MEDIUM |
+| `hand/shl-cl32-as-0` | A count of 32 masks to 0: `C0` kept, SF and PF set, OF 1. | Count mask and count-zero rules as above. | LOW to MEDIUM |
+| `hand/shl-mem-cl3-of` | SHL byte [BX] by 3 on `21` gives `08`, CF 1, OF 1, written back. | Encoding: manual. OF formula: WSCpuTest. | MEDIUM |
+| `hand/rcl-cl2-of`, `hand/rcr-cl2-of` | RCL `41` by 2 gives `04` with CF 1, OF 1; RCR `03` by 2 gives `80` with CF 1, OF 1. | Encoding: manual. OF formulas: WSCpuTest. | MEDIUM |
+| `hand/rcl-cl9-of`, `hand/rcr-cl9-of` | A count of 9 on a byte is a full turn of the nine-bit ring: the value and CF return, OF follows the formula (1 for RCL `81`, 1 for RCR `40`). | Same. | MEDIUM |
 | `hand/push-sp` | PUSH SP stores the value SP has after the decrement. | Encoding: manual. Stored value: WSCpuTest. | MEDIUM |
 | `hand/int3` | `CC` enters vector 3: it pushes the flag image `F603` (stored `0603`), CS and the IP after the instruction, clears IF and TF, then loads IP and CS from 0000:000C. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
 | `hand/int-n` | `CD 21` enters vector `21h`: it pushes the flag image `F603` (stored `0603`), CS and the IP after the immediate byte (`0102`, not `0101`), clears IF and TF, then loads IP and CS from 0000:0084. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
@@ -130,6 +140,17 @@ described as verified anywhere in the repository.
 | A trap after `POP SS` or `MOV SS` | The trap is dropped, not deferred: the instruction after the load is trapped, nothing is stacked for the load itself. WSdev says "delayed". The two differ only when the next instruction clears TF, and by decision no vector separates them. | `seq/trap-pop-ss-no-trap`, `seq/trap-mov-ss-no-trap` pin only what both readings share. | WSdev wording against the manual's suppression. | LOW |
 | More than three redundant prefixes on an interrupted REP | An interrupted `REP` with eight `ES` prefixes stacks the IP of the first prefix byte. The manual limits restorable prefixes to three. | `seq/rep-es8-movsb-irq` | ws-test-suite expectation, hardware basis unstated. | LOW |
 | Loads of DS and ES, and an `IRET` with IF already set | They open no IRQ window (D6). The manual's lead sentence says "segment register" while its list and WSdev name SS only; STSWS disagrees. | `seq/win-sti-pop-ds`, `seq/win-sti-mov-ds`, `seq/win-sti-pop-es`, `seq/win-sti-mov-es`, `seq/win-iret-if-already-1` | Conflicting. | LOW |
+
+## Unverified defaults, Phase 22
+
+Two shift rules rest on one unlicensed README and are held, not verified. Each is
+LOW to MEDIUM; a hardware source that disagrees flips each in one place
+(`awb_cpu_shift` in `src/cpu_arith.c`) and in the vector that holds it.
+
+| Item | Default held | Held by | Source status | Confidence |
+| --- | --- | --- | --- | --- |
+| AF after a shift whose count masks to zero | Shifts clear AF; rotates leave it. | `hand/shl-count0-af-of`, `hand/shr-count0-af-of` | WSCpuTest single source. | LOW to MEDIUM |
+| OF after a shift or rotate whose count masks to zero | OF follows the same formula on the unchanged value and unchanged CF. | `hand/shl-count0-af-of`, `hand/shr-count0-af-of`, `hand/rol-count0-of`, `hand/shl-cl32-as-0` | WSCpuTest single source. | LOW to MEDIUM |
 
 ## HLT with interrupts disabled (INT-06)
 
@@ -203,7 +224,6 @@ removed with the fix.
 | Bug | Difference | Cases | Phase |
 | --- | --- | --- | --- |
 | B4 | PUSH SP stores SP from before the decrement | every case that runs `54`, or `FF /6` with SP | 23 |
-| B5 | Shifts set OF only for a count of one | `hand/shl-cl2-of` | 22 |
 | B7 | DAA clears OF | `hand/daa-7a-of` | 22 |
 | B8 | MULU sets only CF and OF | `hand/mulu-aswan`, `hand/mulu-sphinx` | 22 |
 

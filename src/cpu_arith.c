@@ -95,21 +95,19 @@ uint16_t awb_cpu_shift(awb_cpu *cpu, unsigned operation, bool word, uint16_t val
 
     uint16_t flags = cpu->flags;
     if (operation >= 4) {
-        /* V30MZ updates SZP and writes back even when the count masks to zero. */
+        /* V30MZ updates SZP and writes back even when the count masks to zero,
+         * and the logic-flag update clears AF there too (held, unverified). */
         awb_cpu_logic_flags(cpu, result, top);
-        if (!shifts) cpu->flags |= flags & FLAG_AF;
     }
     if (shifts) {
         cpu->flags = (uint16_t)((cpu->flags & ~FLAG_CF) | (carry ? FLAG_CF : 0));
     } else {
         cpu->flags |= flags & FLAG_CF;
     }
-    if (shifts == 1) {
-        bool overflow = ((result & top) != 0) !=
-                        (left ? carry : (result & (top >> 1)) != 0);
-        cpu->flags = (uint16_t)((cpu->flags & ~FLAG_OF) | (overflow ? FLAG_OF : 0));
-    } else {
-        cpu->flags |= flags & FLAG_OF;
-    }
+    /* OF at every count, a masked zero included: the left forms compare CF with
+     * the top bit of the result, the right forms the top bit with the next one. */
+    bool overflow = ((result & top) != 0) !=
+                    (left ? carry : (result & (top >> 1)) != 0);
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAG_OF) | (overflow ? FLAG_OF : 0));
     return (uint16_t)result;
 }

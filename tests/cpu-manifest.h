@@ -200,17 +200,15 @@ static const struct {
 static const int pending_rep_ignored = 0;
 
 /* Behavior the core runs but gets wrong. Each vector named here must still
- * fail; the named phase removes its entry. B6 (AF at shift count 0) belongs to
- * phase 22 and has no entry: its only source is LOW confidence and that flag
- * is masked. */
+ * fail; the named phase removes its entry. B6 (AF at shift count 0) is closed
+ * by the count-zero rule, held as an unverified default (vector README). */
 static const struct {
     const char *id, *bug;
     int phase;
 } pending_fixes[] = {
     {"hand/daa-7a-of", "B7", 22},    /* DAA clears OF */
     {"hand/mulu-aswan", "B8", 22},   /* MULU leaves AF, PF, SF and ZF */
-    {"hand/mulu-sphinx", "B8", 22},
-    {"hand/shl-cl2-of", "B5", 22}    /* OF is set only for a count of one */
+    {"hand/mulu-sphinx", "B8", 22}
 };
 
 /* B4 (phase 23): PUSH SP stores the value before the decrement. The rule names
