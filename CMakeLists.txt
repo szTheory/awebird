@@ -49,6 +49,13 @@ if(BUILD_TESTING)
   awb_warnings(awebird-cpu-vectors)
   add_test(NAME cpu_vectors COMMAND awebird-cpu-vectors)
 
+  # src/cpu.c on a flat test bus. Linking awebird here would also bring in bus.c.
+  add_executable(awebird-cpu-opcodes tests/cpu-opcodes.c tests/flat-bus.c src/cpu.c)
+  target_include_directories(awebird-cpu-opcodes PRIVATE include src tests)
+  awb_warnings(awebird-cpu-opcodes)
+  add_test(NAME cpu_opcodes COMMAND awebird-cpu-opcodes)
+  add_test(NAME cpu_opcodes_selftest COMMAND awebird-cpu-opcodes --self-test)
+
   add_executable(awebird-monochrome-display tests/monochrome-display.c)
   target_include_directories(awebird-monochrome-display PRIVATE src)
   target_link_libraries(awebird-monochrome-display PRIVATE awebird)
