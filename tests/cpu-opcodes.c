@@ -46,6 +46,28 @@ static const cpu_vector corpus_vectors[] = {
 #include "fixtures/v20/vectors.inc"
 };
 
+/* A sequence is a vector that runs several steps. IRQ lines are written into
+ * the machine's interrupt ports before step from_step (0 means never) and
+ * zeroed after step clear_after_step (0 means never). last_clocks is the
+ * clock count the final step must return (0 means unchecked). When
+ * check_raw_flags is set the stored flags word after the last step must equal
+ * raw_flags exactly, with no mask and no fixed bits. */
+typedef struct {
+    cpu_vector vector;
+    unsigned steps;
+    struct {
+        uint8_t base, status, enable;
+        unsigned from_step, clear_after_step;
+    } irq;
+    unsigned last_clocks;
+    bool check_raw_flags;
+    uint16_t raw_flags;
+} sequence_vector;
+
+static const sequence_vector sequence_vectors[] = {
+#include "fixtures/v30mz/sequences.inc"
+};
+
 static unsigned step_cap = DEFAULT_STEP_CAP;
 static uint8_t expected[FLAT_BYTES];
 static char reason[160];
@@ -227,6 +249,46 @@ static const char *run_vector(awb_machine *machine, const cpu_vector *vector)
     return result;
 }
 
+static void set_irq_lines(awb_machine *machine, const sequence_vector *sequence, bool raise)
+{
+    machine->ports[0xb0] = raise ? sequence->irq.base : 0;
+    machine->ports[0xb2] = raise ? sequence->irq.status : 0;
+    machine->ports[0xb4] = raise ? sequence->irq.enable : 0;
+}
+
+/* Runs the steps in order; each must report nonzero clocks. */
+static const char *run_steps(awb_machine *machine, const sequence_vector *sequence)
+{
+    const cpu_vector *vector = &sequence->vector;
+    unsigned clocks = 0;
+    for (unsigned step = 1; step <= sequence->steps; ++step) {
+        if (sequence->irq.from_step == step) set_irq_lines(machine, sequence, true);
+        clocks = awb_cpu_step(machine);
+        if (!clocks) return failure(vector, "unsupported instruction at step %u", step);
+        if (sequence->irq.clear_after_step == step) machine->ports[0xb2] = 0;
+    }
+    if (flat_log_overflowed()) return failure(vector, "log overflow");
+    if (sequence->last_clocks && clocks != sequence->last_clocks)
+        return failure(vector, "clocks expected %u, got %u", sequence->last_clocks, clocks);
+    return NULL;
+}
+
+static const char *run_sequence(awb_machine *machine, const sequence_vector *sequence)
+{
+    const cpu_vector *vector = &sequence->vector;
+    load(machine, vector);
+    const char *result = run_steps(machine, sequence);
+    if (!result) result = compare_registers(machine, vector);
+    if (!result) result = compare_memory(vector);
+    if (!result) result = compare_ports(vector);
+    if (!result && sequence->check_raw_flags && machine->cpu.flags != sequence->raw_flags)
+        result = failure(vector, "raw flags expected %04X, got %04X",
+                         (unsigned)sequence->raw_flags, (unsigned)machine->cpu.flags);
+    set_irq_lines(machine, sequence, false);
+    unload(vector);
+    return result;
+}
+
 /* Cases that drive the harness's own failure branches. Each gives a different
  * result if the branch it names is removed. */
 static const flat_byte store_word_ram[] = {{0x10100, 0xa3}, {0x10101, 0x00}, {0x10102, 0x00}};
@@ -293,6 +355,53 @@ static const cpu_vector stray_write = {
     store_word_ram, 3, NULL, 0, NULL, 0, 0, false, false
 };
 
+/* Sequence cases. self/seq-ok is HLT then a hardware wake through vector 23
+ * (entry 5000:0300 at 0008C); each other case changes one expectation or input
+ * so that one named branch of run_sequence must fire. */
+static const flat_byte wake_ram[] = {
+    {0x10100, 0xf4}, {0x10101, 0x90}, {0x0008c, 0x00}, {0x0008d, 0x03}, {0x0008e, 0x00}, {0x0008f, 0x50}
+};
+static const flat_byte wake_out[] = {
+    {0x40ffa, 0x01}, {0x40ffb, 0x01}, {0x40ffc, 0x00}, {0x40ffd, 0x10}, {0x40ffe, 0x02}, {0x40fff, 0x02}
+};
+static const flat_byte wake_out_wrong[] = {
+    {0x40ffa, 0x02}, {0x40ffb, 0x01}, {0x40ffc, 0x00}, {0x40ffd, 0x10}, {0x40ffe, 0x02}, {0x40fff, 0x02}
+};
+static const flat_byte f1_ram[] = {{0x10100, 0x90}, {0x10101, 0xf1}};
+
+#define SEQ_REGS(sp, cs, ip, flags) \
+    {0, 0, 0, 0, (sp), 0, 0, 0, (cs), 0x2000, 0x3000, 0x4000, (ip), (flags)}
+#define SEQ_WAKE(id, ram, ram_n, out, irq_from, clocks, raw_check, raw) \
+    {{id, 0x0fd5, SEQ_REGS(0x1000, 0x1000, 0x0100, 0x0202), SEQ_REGS(0x0ffa, 0x5000, 0x0300, 0x0002), \
+      ram, ram_n, out, 6, NULL, 0, 0x40ffe, false, false}, \
+     .steps = 2, .irq = {0x20, 0x08, 0x08, irq_from, 0}, .last_clocks = clocks, \
+     .check_raw_flags = raw_check, .raw_flags = raw}
+
+static const sequence_vector seq_ok = SEQ_WAKE("self/seq-ok", wake_ram, 6, wake_out, 2, 32, true, 0x0002);
+static const sequence_vector seq_wrong_byte =
+    SEQ_WAKE("self/seq-wrong-byte", wake_ram, 6, wake_out_wrong, 2, 32, false, 0);
+static const sequence_vector seq_wrong_clocks =
+    SEQ_WAKE("self/seq-wrong-clocks", wake_ram, 6, wake_out, 2, 31, false, 0);
+static const sequence_vector seq_unsupported = {
+    {"self/seq-unsupported", 0x0fd5, SEQ_REGS(0x1000, 0x1000, 0x0100, 0x0002),
+     SEQ_REGS(0x1000, 0x1000, 0x0102, 0x0002), f1_ram, 2, NULL, 0, NULL, 0, 0, false, false},
+    .steps = 2
+};
+/* Same expectation as seq_ok but the lines are never raised, so the CPU stays put. */
+static const sequence_vector seq_lines_unset =
+    SEQ_WAKE("self/seq-lines-unset", wake_ram, 6, wake_out, 0, 0, false, 0);
+static const sequence_vector seq_wrong_raw =
+    SEQ_WAKE("self/seq-wrong-raw", wake_ram, 6, wake_out, 2, 32, true, 0x0202);
+
+static bool expect_sequence(awb_machine *machine, const sequence_vector *sequence, const char *wanted)
+{
+    const char *result = run_sequence(machine, sequence);
+    if (wanted ? result && strstr(result, wanted) : !result) return true;
+    fprintf(stderr, "%s: self-test expected %s, got %s\n", sequence->vector.id,
+            wanted ? wanted : "a pass", result ? result : "a pass");
+    return false;
+}
+
 /* wanted is NULL for a case that must pass, else part of the required reason. */
 static bool expect(awb_machine *machine, const cpu_vector *vector, const char *wanted)
 {
@@ -303,7 +412,7 @@ static bool expect(awb_machine *machine, const cpu_vector *vector, const char *w
     return false;
 }
 
-enum { SELF_TESTS = 13 };
+enum { SELF_TESTS = 19 };
 
 static int self_test(awb_machine *machine)
 {
@@ -323,6 +432,12 @@ static int self_test(awb_machine *machine)
     passed += expect(machine, &halts, NULL);
     passed += expect(machine, &halt_unexpected, "halted expected 0000, got 0001");
     passed += expect(machine, &stray_write, "byte 20000");
+    passed += expect_sequence(machine, &seq_ok, NULL);
+    passed += expect_sequence(machine, &seq_wrong_byte, "byte 40FFA");
+    passed += expect_sequence(machine, &seq_wrong_clocks, "clocks expected 31, got 32");
+    passed += expect_sequence(machine, &seq_unsupported, "unsupported instruction at step 2");
+    passed += expect_sequence(machine, &seq_lines_unset, "SP expected 0FFA, got 1000");
+    passed += expect_sequence(machine, &seq_wrong_raw, "raw flags expected 0202, got 0002");
     printf("cpu_opcodes_selftest: %u of %u\n", passed, SELF_TESTS);
     return passed == SELF_TESTS ? EXIT_SUCCESS : EXIT_FAILURE;
 }
@@ -698,6 +813,23 @@ static bool check_cell_vectors(void)
     return passed;
 }
 
+/* Sequences never mark a documented cell and are not pending-form vectors. */
+static bool run_sequences(awb_machine *machine)
+{
+    size_t count = COUNT(sequence_vectors), passed = 0, reports = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const char *result = run_sequence(machine, &sequence_vectors[i]);
+        if (!result) {
+            ++passed;
+        } else if (reports++ < MAX_REPORTS) {
+            fprintf(stderr, "%s\n", result);
+        }
+    }
+    printf("cpu_opcodes: %zu of %zu sequences passed\n", passed, count);
+    if (!count) fprintf(stderr, "cpu_opcodes: empty sequence array\n");
+    return count && passed == count;
+}
+
 static int replay(awb_machine *machine)
 {
     size_t count = vector_count(), passed = 0, fixes = 0, waiting = 0, reports = 0;
@@ -740,6 +872,7 @@ static int replay(awb_machine *machine)
     printf("cpu_opcodes: %zu of %zu vectors passed, %zu pending fixes, %zu in pending forms\n",
            passed, count, fixes, waiting);
     print_fixes(bug_counts);
+    failed |= !run_sequences(machine);
     failed |= !check_cell_vectors();
     if (!COUNT(hand_vectors) || !COUNT(corpus_vectors)) {
         fprintf(stderr, "cpu_opcodes: empty vector array\n");

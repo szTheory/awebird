@@ -632,7 +632,9 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         return 6;
     case 0xee: awb_out(m, (uint8_t)r[DX], reg_byte(cpu, 0)); return 6;
     case 0xef: out_word(m, (uint8_t)r[DX], r[AX]); return 6;
-    case 0xf4: cpu->halted = true; return 1;
+    case 0xf4: /* HLT; with IF clear it stays halted, see tests/fixtures/v30mz/README.md
+                  "HLT with interrupts disabled (INT-06)" */
+        cpu->halted = true; return 1;
     case 0xf5: cpu->flags ^= FLAG_CF; return 4;
     case 0xf6: case 0xf7: { /* TEST, NOT, NEG, MUL, IMUL */
         op = decode(m, segment_override);

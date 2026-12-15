@@ -13,6 +13,18 @@ order is AX, CX, DX, BX, SP, BP, SI, DI, CS, DS, ES, SS, IP, FLAGS. A set mask
 bit is compared and a clear bit is ignored. Both sides of a flags comparison
 are given the V30MZ fixed bits, `F002`.
 
+`sequences.inc` holds multi-step cases. A sequence record is a vector in the
+positional form above, then designated extras: `steps` (the number of
+`awb_cpu_step` calls, each of which must report nonzero clocks), `irq` (base,
+status and enable port values, the step before which they are raised and the
+step after which the status is zeroed, 0 meaning never), `last_clocks` (the
+clocks the final step must report, 0 meaning unchecked) and `raw_flags` with
+`check_raw_flags` (the stored flags word after the last step must equal it
+exactly, with no mask and no fixed bits). The interrupt ports are 0B0 (base),
+0B2 (status) and 0B4 (enable); lines `20`, `08`, `08` give vector `23`, whose
+table entry is at `0008C`. Sequences print their own count and never mark a
+documented cell as checked.
+
 Cases start from CS=1000, IP=0100, DS=2000, ES=3000, SS=4000 and SP=1000, with
 the other registers zero and flags `F002` unless a case says otherwise.
 
@@ -47,6 +59,40 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/int3` | `CC` enters vector 3: it pushes the flag image `F603` (stored `0603`), CS and the IP after the instruction, clears IF and TF, then loads IP and CS from 0000:000C. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
 | `hand/pushf` | PUSHF pushes `F003` as bytes `03 F0` for a stored word `0003`: bits 15-12 and bit 1 come from the image, whatever the stored word holds. | Encoding and clocks: manual Table A-1. Image: manual Figure 3-1. | HIGH for the image |
 | `hand/popf` | POPF of `0CD5` stores CF, PF, AF, ZF, SF, DF and OF and leaves SP two higher. The fixed bits are not taken from the word. | Encoding and clocks: manual Table A-1. Writable mask `0FD5`: manual Figure 3-1. | HIGH for the image, MEDIUM for the filter |
+
+### Sequences
+
+| ID | Expected behavior | Source | Confidence |
+| --- | --- | --- | --- |
+| `seq/hlt-if0-stays-halted` | `F4` with IF clear halts; an IRQ line raised afterwards changes nothing: IP stays `0101`, SP is unchanged, nothing is written and each step costs one clock. | Encoding: manual Table A-1. The behavior is the project's current one, held on purpose (see below). | LOW as a statement about hardware |
+| `seq/hlt-if1-irq-wakes` | `F4` with IF set, then an IRQ line: one step enters vector `23` with IP `0101` and CS `1000` stacked, 32 clocks, halted cleared, IF and TF clear. The stacked flags word is compared masked here; its exact image is asserted by `seq/irq-entry-image`. | Encoding: manual Table A-1. Entry sequence: manual p.57. | MEDIUM |
+| `seq/hlt-if1-iret-resumes` | The same with a handler of one `CF` (IRET): the program resumes at `0101`, runs the NOP and ends at `0102` with IF set. | Encoding: manual Table A-1. Return: 8086 family. | MEDIUM |
+
+## HLT with interrupts disabled (INT-06)
+
+Current behavior: with IF clear, `HLT` halts the CPU and a rising IRQ line does
+not wake it; every further step costs one clock and writes nothing. With IF set
+the next step enters the interrupt with the IP after the `HLT` stacked, and
+`IRET` resumes after the `HLT`. The three tests above pin exactly this
+(`seq/hlt-if0-stays-halted`, `seq/hlt-if1-irq-wakes`,
+`seq/hlt-if1-iret-resumes`). The project's decision D7 keeps this behavior.
+
+Sources. The one source for waking is the NEC V30MZ Preliminary User's Manual,
+document A13761EJ1V1UM00, section 6.3.1(2)(b): with interrupts disabled, an INT input
+releases the standby mode and execution resumes at the instruction after the
+HALT. The pin deliberately does not follow that rule for IF clear. The second
+source is the Sacred Tech Scroll CPU section on HALT. It reuses NEC mnemonics
+and the same wake rule and appears to be derived from the manual, so it is not
+independent. No hardware observation and no independent second source was
+found.
+
+Clocks. Table A-1 and WSdev give `HLT` as 9 clocks; the core keeps 1 so that
+the replay digests do not move.
+
+Open question: should HLT with IF clear keep staying halted, as the core does
+now, or wake as the manual says? This needs a maintainer decision before any
+change; until then these tests guard the current behavior and no other code
+depends on the answer.
 
 ## Pending fixes
 
