@@ -81,6 +81,9 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/rcl-cl2-of`, `hand/rcr-cl2-of` | RCL `41` by 2 gives `04` with CF 1, OF 1; RCR `03` by 2 gives `80` with CF 1, OF 1. | Encoding: manual. OF formulas: WSCpuTest. | MEDIUM |
 | `hand/rcl-cl9-of`, `hand/rcr-cl9-of` | A count of 9 on a byte is a full turn of the nine-bit ring: the value and CF return, OF follows the formula (1 for RCL `81`, 1 for RCR `40`). | Same. | MEDIUM |
 | `hand/push-sp` | PUSH SP stores the value SP has after the decrement. | Encoding: manual. Stored value: WSCpuTest. | MEDIUM |
+| `hand/push-sp-ff` | `FF F4` (FF /6 with the register SP) stores the same decremented value: SP `1000` stores `0FFE`, IP `0102`. | Encoding: manual. Stored value: V20 hardware corpus (HIGH for the V20) and WSCpuTest facts. | MEDIUM |
+| `hand/push-sp-wrap` | PUSH SP with SP `0001` stores `FFFF`; the word is written at SS:FFFF and wraps inside the segment to SS:0000. | Stored value as above; the wrap is written arithmetic. | MEDIUM |
+| `hand/pusha-sp` | PUSHA pushes AX CX DX BX SP BP SI DI and the fifth word is the original SP `1000`, not `0FFE`; SP ends `0FF0`. Guards the PUSH SP fix against leaking into PUSHA. | Encoding, order and stored SP: manual PUSHA description and V20 hardware corpus. | MEDIUM |
 | `hand/int3` | `CC` enters vector 3: it pushes the flag image `F603` (stored `0603`), CS and the IP after the instruction, clears IF and TF, then loads IP and CS from 0000:000C. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
 | `hand/int-n` | `CD 21` enters vector `21h`: it pushes the flag image `F603` (stored `0603`), CS and the IP after the immediate byte (`0102`, not `0101`), clears IF and TF, then loads IP and CS from 0000:0084. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
 | `hand/into-clear` | `CE` with OF clear does nothing: IP is `0101`, SP and flags are unchanged and nothing is written. | Encoding and clocks: manual Table A-1. Condition: 8086 family. | MEDIUM |
@@ -392,13 +395,11 @@ sequences hide the same bits under this note.
 
 ## Pending fixes
 
-These cases fail on the current core. `tests/cpu-manifest.h` names each one,
-and the CPU test fails when a named case starts passing, so that the entry is
-removed with the fix.
-
-| Bug | Difference | Cases | Phase |
-| --- | --- | --- | --- |
-| B4 | PUSH SP stores SP from before the decrement | every case that runs `54`, or `FF /6` with SP | 23 |
+No fix is pending. `tests/cpu-manifest.h` keeps the generic list so that a case
+that fails for a known reason can be named there again, and the CPU test fails
+when a named case starts passing. B4, PUSH SP storing SP from before the
+decrement, was closed in Phase 23: PUSH SP now stores SP-2 in both encodings
+and its cases run as ordinary vectors.
 
 B5, B7 and B8 are fixed. B6, the value of AF after a shift count of zero, is closed by
 the count-zero rule held as an unverified default (see "Unverified defaults, Phase 22").

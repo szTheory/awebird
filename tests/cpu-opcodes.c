@@ -652,17 +652,6 @@ static decoded decode_vector(const cpu_vector *vector)
                      (uint8_t)(modrm & 7)};
 }
 
-static bool under_b4_rule(decoded found)
-{
-    for (size_t i = 0; i < COUNT(b4_forms); ++i)
-        if (found.opcode == b4_forms[i].opcode &&
-            (b4_forms[i].mod < 0 || b4_forms[i].mod == found.mod) &&
-            (b4_forms[i].reg < 0 || b4_forms[i].reg == found.reg) &&
-            (b4_forms[i].rm < 0 || b4_forms[i].rm == found.rm))
-            return true;
-    return false;
-}
-
 static bool in_pending_form(const cpu_vector *vector)
 {
     decoded found = decode_vector(vector);
@@ -684,10 +673,10 @@ static const char *pending_fix(const cpu_vector *vector)
 {
     for (size_t i = 0; pending_fixes[i].id; ++i)
         if (!strcmp(pending_fixes[i].id, vector->id)) return pending_fixes[i].bug;
-    return under_b4_rule(decode_vector(vector)) ? "B4" : NULL;
+    return NULL;
 }
 
-/* No entry or rule may outlive its vectors. */
+/* No entry may outlive its vectors. */
 static bool pending_fixes_name_vectors(void)
 {
     bool passed = true;
@@ -700,22 +689,16 @@ static bool pending_fixes_name_vectors(void)
             passed = false;
         }
     }
-    bool ruled = false;
-    for (size_t v = 0; v < vector_count() && !ruled; ++v)
-        ruled = under_b4_rule(decode_vector(vector_at(v)));
-    if (!ruled) {
-        fprintf(stderr, "cpu_opcodes: B4 rule: pending fix names no vector\n");
-        passed = false;
-    }
     return passed;
 }
 
-/* The one field a vector under a pending fix may differ in: B4 stores the old
- * SP, so only the stored byte is wrong; a flags-only bug (the closed B5, B7 and
- * B8 were) differs in FLAGS alone. Any other failure is a regression. */
+/* The one field a vector under a pending fix may differ in: a flags-only bug
+ * (the closed B5, B7 and B8 were) differs in FLAGS alone. Any other failure is a
+ * regression. */
 static const char *pending_field(const char *bug)
 {
-    return !strcmp(bug, "B4") ? "byte " : "FLAGS expected";
+    (void)bug;
+    return "FLAGS expected";
 }
 
 static bool fails_as_pending(const cpu_vector *vector, const char *bug, const char *result)
@@ -750,24 +733,6 @@ static void mark_cell(const cpu_vector *vector)
     behavior_checked[found.opcode][cell.sub][cell.form] = true;
 }
 
-/* Cells whose only vectors fail as a pending fix until it lands. */
-static const struct {
-    unsigned opcode, sub, form;
-    const char *reason;
-} exempt_cells[] = {
-    {0x54, SUB_NONE, FORM_NONE, "PUSH SP has no passing vector until B4 is fixed"},
-    {0xff, 6, FORM_REG, "FF /6 with SP has no passing vector until B4 is fixed"}
-};
-
-static bool exempt_cell(unsigned opcode, unsigned sub, unsigned form)
-{
-    for (size_t i = 0; i < COUNT(exempt_cells); ++i)
-        if (exempt_cells[i].opcode == opcode && exempt_cells[i].sub == sub &&
-            exempt_cells[i].form == form)
-            return true;
-    return false;
-}
-
 /* A documented cell that runs needs a behavior check, not only a probe. */
 static bool check_cell_vectors(void)
 {
@@ -779,7 +744,6 @@ static bool check_cell_vectors(void)
             form_class found = classify(opcode, second);
             if (found.class != CLASS_DOCUMENTED || is_pending(opcode, found.sub) ||
                 behavior_checked[opcode][found.sub][found.form] ||
-                exempt_cell(opcode, found.sub, found.form) ||
                 reported[opcode][found.sub][found.form])
                 continue;
             reported[opcode][found.sub][found.form] = true;

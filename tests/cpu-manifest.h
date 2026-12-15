@@ -205,18 +205,6 @@ static const struct {
     {0, 0, 0}
 };
 
-/* B4 (phase 23): PUSH SP stores the value before the decrement. The rule names
- * the two encodings by decoded instruction, so vectors added later fall under it
- * without an entry. -1 matches any ModRM field. The rule as a whole must match
- * at least one vector. */
-static const struct {
-    uint8_t opcode;
-    int mod, reg, rm;
-} b4_forms[] = {
-    {0x54, -1, -1, -1}, /* PUSH SP */
-    {0xff, 3, 6, 4}     /* FF /6 with SP */
-};
-
 /* Flag bits a vector may hide, as in the V30MZ FLAGS word. */
 enum {
     MF_CF = 0x0001, MF_PF = 0x0004, MF_AF = 0x0010, MF_ZF = 0x0040, MF_SF = 0x0080,

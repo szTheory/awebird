@@ -124,12 +124,9 @@ combined-adjustment rule. All three are of medium confidence.
 
 ## Disagreements with the core
 
-`tests/cpu-manifest.h` names the cases that fail today. Among these vectors
-only one difference appears:
-
-- **B4:** `PUSH SP` stores SP from after the decrement, and the core stores the
-  value from before it. It covers every selected `54` case and the `FF /6` case
-  with SP. Mapped to Phase 23.
+No case disagrees with the core now. B4, `PUSH SP` storing SP from before the
+decrement, is closed (Phase 23): every selected `54` case and the `FF /6` case
+with SP run as ordinary vectors.
 
 B6, the value of AF after a shift count of zero, is mapped to Phase 22 and has
 no case here: AF is ignored after a shift, and count-zero `/4 /5 /7` cases are

@@ -268,7 +268,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         return 1;
     }
     if (opcode >= 0x50 && opcode <= 0x57) {
-        push(m, r[opcode & 7]);
+        /* PUSH SP stores SP - 2, the value after the decrement (V20 hardware
+         * corpus HIGH for the V20; WonderSwan CPU Test facts MEDIUM; the
+         * manual is silent). PUSHA keeps the original SP and is separate code. */
+        push(m, (opcode & 7) == SP ? (uint16_t)(r[SP] - 2) : r[opcode & 7]);
         return 3;
     }
     if (opcode >= 0x58 && opcode <= 0x5f) {
@@ -645,7 +648,9 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         }
         word = read_word_operand(m, op);
         if (op.field == 6) {
-            push(m, word);
+            /* FF /6 with the register SP stores SP - 2 like opcode 54 (same
+             * sources); a memory operand and every other register push as read. */
+            push(m, op.mode == 3 && op.reg == SP ? (uint16_t)(r[SP] - 2) : word);
             return 3;
         }
         if (op.field == 2) push(m, cpu->ip);
