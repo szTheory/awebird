@@ -71,6 +71,27 @@ bool awb_cpu_aam(awb_cpu *cpu, uint8_t base)
     return false;
 }
 
+/* After a successful DIV or IDIV: AF, PF and SF are cleared and ZF follows the
+ * rule WSCpuTest gives (remainder zero and quotient bit 0 set). CF and OF stay
+ * as they were: the hidden multiply latch is deferred (CONTEXT [DIV], D4). */
+static void divide_flags(awb_cpu *cpu, bool zero)
+{
+    cpu->flags &= (uint16_t)~(FLAG_AF | FLAG_PF | FLAG_SF | FLAG_ZF);
+    if (zero) cpu->flags |= FLAG_ZF;
+}
+
+bool awb_cpu_div8(awb_cpu *cpu, uint8_t divisor)
+{
+    if (divisor == 0) return true; /* zero check first: no division by zero in C */
+    uint32_t dividend = cpu->r[AX];
+    uint32_t quotient = dividend / divisor;
+    if (quotient > 0xff) return true; /* a fault writes nothing */
+    uint32_t remainder = dividend % divisor;
+    cpu->r[AX] = (uint16_t)((remainder << 8) | quotient);
+    divide_flags(cpu, remainder == 0 && (quotient & 1u) != 0);
+    return false;
+}
+
 void awb_cpu_aad(awb_cpu *cpu, uint8_t base)
 {
     uint8_t product = (uint8_t)(((cpu->r[AX] >> 8) * base) & 0xff);

@@ -104,6 +104,17 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/aam-16` | `D4 10` on AL=`3C` gives AH=`03`, AL=`0C` (AX `030C`), PF set from AL, AF CF OF cleared from an input that has them set (`F006`). | Encoding: manual Table A-1. Flags: WSCpuTest. | MEDIUM |
 | `hand/aam-10` | `D4 0A` on AL=`3C` gives AH=`06`, AL=`00`, ZF and PF set, AF CF OF cleared (`F046`). | Same. | MEDIUM |
 | `hand/aam-0` | `D4 00` takes the divide error: vector 0 at `0000:0000` = `5000:0300`, stacked IP `0102` (the instruction after both bytes), stacked CS `1000`, AX unchanged, IF and TF cleared. The six status flags are hidden (mask `0700`, register row `hand/aam-0`) in the registers and in the stacked image. | Encoding: manual. Return address and flags: the next-instruction rule for divide errors (assumption A4); WSCpuTest says only that AX is not modified. | LOW (assumption A4) |
+| `hand/div-b-ff-by-1` | `F6 F3` DIV BL on AX=`00FF` by 1: AL=`FF`, AH=`00`; remainder zero and quotient bit 0 set so ZF set, AF PF SF cleared (`F042`). CF and OF hidden (mask `07D4`, register rows `hand/div-` and `hand/idiv-`). | Encoding: manual Table A-1. Quotient, remainder, range and zero rules: Sacred Tech Scroll and WSCpuTest facts, checked against the V20 corpus. Flags: WSCpuTest. | MEDIUM |
+| `hand/div-b-rem` | AX=`0064` by 7: AL=`0E`, AH=`02`, ZF clear (`F002`). | Same. | MEDIUM |
+| `hand/div-b-q-even-r0` | AX=`0064` by `0A`: AL=`0A`, AH=`00`; remainder zero but quotient bit 0 clear so ZF is clear (`F002`). Separates the ZF formula from "ZF when the remainder is zero". | Flags: WSCpuTest. | MEDIUM |
+| `hand/div-b-al-overlap` | `F6 F0` DIV AL on AX=`0005`: the divisor is read before AX is written, 5/5 gives AX=`0001`, ZF set (`F042`). | Operand order: design rule; arithmetic by hand. | MEDIUM |
+| `hand/div-b-mem` | `F6 36 00 02` DIV byte [0200], byte 7 at DS:`0200`: AX=`020E` (`F002`); 16 clocks are held by `seq/clock-div-b-mem`. | Encoding: manual Table A-1. Quotient, remainder, range and zero rules: Sacred Tech Scroll and WSCpuTest facts, checked against the V20 corpus. Flags: WSCpuTest. | MEDIUM |
+| `hand/div-b-bp-ss` | `F6 76 00` DIV byte [BP+0] with BP=`0300`: BP defaults to SS, so SS:`0300` (7) is the divisor and DS:`0300` (9) is not. | 8086 family. | MEDIUM |
+| `hand/div-b-es-override` | `26 F6 36 00 02`: the ES prefix applies to the memory operand (7 at ES:`0200`, 9 at DS:`0200`). | 8086 family. | MEDIUM |
+| `hand/fault-div-b-100` | DIV BL, AX=`0100` by 1: the quotient `100h` does not fit a byte. Divide error through vector 0 at `5000:0300`, stacked IP `0102` (after the DIV), CS `1000`, AX and BX unchanged. The six status flags are hidden in the registers and the stacked image (mask `0700`, register row `hand/fault-`). | Range rule: Sacred Tech Scroll, V20 corpus. Return address: see "Divide error entry". | MEDIUM |
+| `hand/fault-div-b-ffff-by-ff` | AX=`FFFF` by `FF` is 257 (`101h`): divide error. | Same. | MEDIUM |
+| `hand/fault-div-b-zero` | BL=0: divide error, AX=`1234` unchanged. | Same, and WSCpuTest (AX is not modified). | MEDIUM |
+| `hand/fault-div-b-ah` | `F6 F4` DIV AH on AX=`0305`: divisor 3, `0305h`/3 = 257: divide error. | Same. | MEDIUM |
 
 ### Sequences
 
@@ -128,6 +139,9 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/clock-aad` | `D5 10` costs 6 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-aam` | `D4 0A` costs 17 clocks. | Manual Table A-1. | HIGH |
 | `seq/aam-0-entry` | `D4 00` with an interrupt table entry for vector 0 at `5000:0300`: one step enters the handler, the stack holds the flags image, CS `1000` and IP `0102`, and the step reports 25 clocks. Status flags hidden, as in `hand/aam-0`. | Entry sequence and clocks: manual Table 5-1 and p.57 for the interrupt entry; the return address and the 25-clock cost for a divide error are assumption A4. | LOW (assumption A4) |
+| `seq/clock-div-b-reg` | `F6 F3` DIV BL costs 15 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-div-b-mem` | `F6 36 00 02` DIV byte [0200] costs 16 clocks. | Manual Table A-1. | HIGH |
+| `seq/div-error-ip` | `F6 F3` with BL=0: one step enters the handler at `5000:0300`; the stack holds the flags image, CS `1000` and IP `0102`; the step reports 25 clocks. Status flags hidden, as in `hand/fault-`. | Entry clocks: manual Table 5-1. Return address and the 25-clock cost for a divide error: assumption A4. | MEDIUM-LOW |
 | `seq/clock-iret` | `CF` costs 10 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-into-clear` | `CE` with OF clear costs 6 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-into-taken` | `CE` with OF set costs 13 clocks. | Manual Table A-1. | HIGH |
@@ -187,6 +201,10 @@ LOW to MEDIUM; a hardware source that disagrees flips each in one place
 | OF after a shift or rotate whose count masks to zero | OF follows the same formula on the unchanged value and unchanged CF. | `hand/shl-count0-af-of`, `hand/shr-count0-af-of`, `hand/rol-count0-of`, `hand/shl-cl32-as-0` | WSCpuTest single source. | LOW to MEDIUM |
 | OF after a rotate whose count is zero, against the V20 | The V20 leaves OF unchanged at a rotate count of zero, so the V20 vectors ignore OF at that count only; the V30MZ rule above is held by the hand vector. | `hand/rol-count0-of` | The V20 differs; no V30MZ source beyond WSCpuTest. | LOW to MEDIUM |
 | Return address and clocks of a divide error from AAM with a zero base | The stacked IP is the address of the instruction after the two-byte AAM and the entry costs 25 clocks (the Table 5-1 entry cost). The pinned V20 corpus keeps only the `0A` base, WSCpuTest says only that AX is not modified, and the manual is silent. The six status flags in the stacked word are hidden. | `hand/aam-0`, `seq/aam-0-entry` | The next-instruction rule for divide errors (assumption A4); no V20 or hardware data. | LOW to MEDIUM |
+
+## Divide error entry
+
+A divide error (a zero divisor, or a quotient that does not fit) enters vector 0 like `INT 0`: flags, CS and IP are pushed, IF and TF are cleared, and the vector is read from `0000:0000`. The return address stacked is the instruction after the whole DIV or IDIV, including its operand bytes and any prefixes (`REP`, `LOCK` or a segment prefix before the DIV do not change that). Three sources agree with that rule: the V20 corpus (stacked addresses of faulting DIV and IDIV), the WonderSwan test suite (`rep_div_by_zero`, a fact restated here under the MIT notice kept in `LICENSE.ws-test-suite`) and WSCpuTest. The manual is silent. The entry costs 25 clocks (manual Table 5-1); whether the failing instruction's own clocks add to that is not stated, and 25 alone is held as an unverified default (assumption A4, MEDIUM-LOW). AX and DX are never modified by a fault.
 
 ## HLT with interrupts disabled (INT-06)
 

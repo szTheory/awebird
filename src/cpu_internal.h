@@ -82,6 +82,10 @@ void awb_cpu_ascii_adjust(awb_cpu *cpu, bool subtract);
 /* AAM with the immediate base: returns true, touching nothing, when the base
  * is zero, and the caller takes the divide error. */
 bool awb_cpu_aam(awb_cpu *cpu, uint8_t base);
+/* DIV byte: AX / divisor to AL (quotient) and AH (remainder). Returns true,
+ * touching nothing, when the divisor is zero or the quotient exceeds FFh; the
+ * caller takes the divide error. CF and OF are left alone. */
+bool awb_cpu_div8(awb_cpu *cpu, uint8_t divisor);
 /* AAD: AL = AL + AH * base through the 8-bit add (its flags), AH = 0. */
 void awb_cpu_aad(awb_cpu *cpu, uint8_t base);
 uint16_t awb_cpu_add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,

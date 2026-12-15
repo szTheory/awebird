@@ -577,6 +577,11 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
             if (wide) r[DX] = (uint16_t)(product >> 16);
             awb_cpu_multiply_flags(cpu, overflow, op.field == 5 || m->sphinx);
             return op.mode == 3 ? 3 : 5;
+        } else if (op.field == 6 && !wide) {
+            /* DIV byte: the divisor is read before AX is written (DIV AL, DIV AH). */
+            uint8_t divisor = read_byte_operand(m, op);
+            if (awb_cpu_div8(cpu, divisor)) return divide_error(m);
+            return op.mode == 3 ? 15 : 16;
         } else {
             return 0;
         }
