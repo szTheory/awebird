@@ -23,3 +23,36 @@ Full development and release checks should run from a public-only checkout
 with synthetic or rights-cleared inputs. An owner-local gameplay run is a
 separate manual check and can yield a minimized public regression without
 publishing the original content or log.
+
+## Private stall tracing
+
+Keep owner cartridge bytes, header bytes, screenshots, traces, file digests,
+firmware and raw receipts out of public history, CI and release payloads.
+Store the owner inputs and trace output under `.local/` using aliases.
+The push hook checks outgoing lines for likely hex dumps and unlisted
+64-character hex digests. For a new public digest, verify the input is
+publishable before adding the exact digest under its destination path in
+`tools/public-digest-allowlist.json`. The check covers recognizable text
+patterns. Review the entire staged diff and package for private material.
+
+The standalone sampler uses the public machine API to report cartridge entry
+and frame-end instruction addresses. The optional trace build adds
+instruction counts, port accesses, interrupts and halts. Both start with clean
+save state and send reports to standard output. Run from the project root with
+private aliases for the cartridge and the verified 4 KiB Metis ASWAN image:
+
+```sh
+umask 077
+cmake -S tools/trace -B .local/stall-trace/build -DCMAKE_BUILD_TYPE=Release -DAWB_BUILD_TRACE=ON
+cmake --build .local/stall-trace/build --parallel 2
+ctest --test-dir .local/stall-trace/build --output-on-failure
+.local/stall-trace/build/awebird-sample .local/stall-trace/cart-a.ws .local/stall-trace/metis-aswan.bin 2000 > .local/stall-trace/cart-a-sample.txt
+.local/stall-trace/build/awebird-trace .local/stall-trace/cart-a.ws .local/stall-trace/metis-aswan.bin 2000 > .local/stall-trace/cart-a-trace.txt
+```
+
+A repeated frame-end address can result from a regularly timed loop. Use the
+trace counts and events to distinguish active execution from a halt or a wait.
+Port events include first and last values and access clocks, including writes
+to bank and EEPROM registers. Bank-window counts cover guest CPU accesses
+outside the firmware overlay. Interrupt events count accepted hardware
+interrupts by source and single-step traps.

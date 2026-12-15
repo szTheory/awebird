@@ -40,3 +40,8 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBFUTURO=ON -DAWB_ENABLE_LIBRETRO=ON -DAWB_METIS_FIRMWARE="$METIS_FIRMWARE" -DAWB_METIS_COLOR_FIRMWARE="$METIS_COLOR_FIRMWARE"
       - run: cmake --build build --parallel 2
       - run: ctest --test-dir build --output-on-failure
+      - name: Verify the standalone trace against the production machine
+        run: |
+          cmake -S tools/trace -B build-trace -DCMAKE_BUILD_TYPE=Release -DAWB_BUILD_TRACE=ON
+          cmake --build build-trace --parallel 2
+          ctest --test-dir build-trace --output-on-failure
