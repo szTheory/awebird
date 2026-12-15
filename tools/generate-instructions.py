@@ -163,6 +163,9 @@ class Row(Program):
         label_column, status_column = 1 + 14 * column, 10 + 14 * column
         self.write(row, label_column, name.upper().replace("-", " "))
         self.far = False
+        # Each row starts from the boot stack; a row that left SP moved shows up here, not silently.
+        self.emit(0x81, 0xFC, 0x00, 0x3F, JZ, 3, 0xE9, 0, 0)  # cmp sp, 3f00h; jz past; jmp FAIL (patched below)
+        self.far_failures.append(len(self.code) - 2)
         check(self)
         self.write(row, status_column, "PASS")
         done = self.jump_forward(0xEB)
@@ -170,11 +173,12 @@ class Row(Program):
             self.land(at)
         self.failures.clear()
         # A check that stops early may leave SP or ES moved; later rows start from the boot values.
-        self.emit(0xBC, 0x00, 0x3F, 0x31, 0xC0, 0x8E, 0xC0)  # mov sp, 3f00h; xor ax, ax; mov es, ax
+        # The far failure jumps land on the reset too, so a far row cannot leave SP moved either.
         for at in self.far_failures:
             distance = len(self.code) - (at + 2)
             self.code[at], self.code[at + 1] = distance & 0xFF, distance >> 8
         self.far_failures.clear()
+        self.emit(0xBC, 0x00, 0x3F, 0x31, 0xC0, 0x8E, 0xC0)  # mov sp, 3f00h; xor ax, ax; mov es, ax
         self.write(row, status_column, "FAIL", REVERSED)
         self.land(done)
 
