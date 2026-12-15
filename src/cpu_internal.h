@@ -76,6 +76,9 @@ unsigned awb_cpu_take_pending(awb_machine *machine);
  * bus; the instruction decoder in src/cpu.c supplies the operands. */
 void awb_cpu_logic_flags(awb_cpu *cpu, unsigned value, unsigned sign);
 void awb_cpu_daa(awb_cpu *cpu);
+/* AAM with the immediate base: returns true, touching nothing, when the base
+ * is zero, and the caller takes the divide error. */
+bool awb_cpu_aam(awb_cpu *cpu, uint8_t base);
 uint16_t awb_cpu_add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,
                          bool subtract, unsigned carry);
 uint16_t awb_cpu_alu(awb_cpu *cpu, unsigned operation, uint16_t lhs, uint16_t rhs,

@@ -159,6 +159,15 @@ static bool branch_taken(const awb_cpu *cpu, unsigned opcode)
     return condition != ((opcode & 1u) != 0);
 }
 
+/* Divide error: vector 0 with cpu->ip already at the instruction after the one
+ * that faulted (the return address stacked is that next instruction). The entry
+ * costs 25 clocks, the same as the single-step trap entry. */
+static unsigned divide_error(awb_machine *m)
+{
+    awb_cpu_enter_vector(m, 0);
+    return 25;
+}
+
 static unsigned string_step(awb_machine *m, uint8_t opcode, uint16_t source_segment)
 {
     awb_cpu *cpu = &m->cpu;
@@ -280,6 +289,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0x1e: push(m, cpu->ds); return 2;
     case 0x1f: cpu->ds = pop(m); return 3;
     case 0x27: awb_cpu_daa(cpu); return 3; /* DAA */
+    case 0xd4: /* AAM: the immediate is the divisor; zero takes the divide error. */
+        byte = fetch_byte(m);
+        if (awb_cpu_aam(cpu, byte)) return divide_error(m);
+        return 17;
     case 0x60: /* PUSHA saves the original SP in the stack image. */
         word = r[SP];
         for (unsigned i = AX; i <= DI; ++i) push(m, i == SP ? word : r[i]);

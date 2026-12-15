@@ -189,7 +189,7 @@ static const struct {
     {0x8f, 0x8f, 0, "POP r/m16"},
     {0x9b, 0x9b, 0, "POLL"},
     {0xc8, 0xc8, 0, "PREPARE"},
-    {0xd4, 0xd5, 0, "BCD multiply and divide adjusts"},
+    {0xd5, 0xd5, 0, "BCD multiply and divide adjusts"},
     {0xd8, 0xdf, 0, "FPO1"},
     {0xf6, 0xf7, 0xc0, "DIVU and DIV"}
 };
@@ -262,6 +262,8 @@ static const mask_row mask_register[] = {
      "undefined after divide"},
     {0xd4, 0xd5, NO_SUB, MF_OF | MF_AF | MF_CF, "V20", "MEDIUM",
      "undefined after BCD multiply and divide adjusts"},
+    {0, 0, NO_SUB, MF_CF | MF_PF | MF_AF | MF_ZF | MF_SF | MF_OF, "hand/aam-0", "LOW",
+     "undefined in a divide-error entry: no source states the six status flags; the stacked image is hidden the same way"},
     {0, 0, NO_SUB, MF_SF | MF_ZF | MF_AF | MF_PF, "hand/imul-6b-", "MEDIUM",
      "no source states SF, ZF, AF or PF for IMUL with an immediate"}
 };

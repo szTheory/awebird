@@ -12,19 +12,38 @@ void awb_cpu_logic_flags(awb_cpu *cpu, unsigned value, unsigned sign)
     if ((0x9669u >> (parity & 15)) & 1) cpu->flags |= FLAG_PF;
 }
 
-void awb_cpu_daa(awb_cpu *cpu)
+/* DAA and DAS share one rule: both nibble tests use the original AL and flags,
+ * and OF is the signed overflow of the single add or subtract of the combined
+ * constant. */
+static void decimal_adjust(awb_cpu *cpu, bool subtract)
 {
     uint8_t byte = (uint8_t)cpu->r[AX];
     bool adjust_low = (byte & 0x0f) > 9 || (cpu->flags & FLAG_AF) != 0;
     bool adjust_high = byte > 0x99 || (cpu->flags & FLAG_CF) != 0;
     uint8_t adjust = (uint8_t)((adjust_low ? 0x06 : 0) + (adjust_high ? 0x60 : 0));
-    uint8_t value = (uint8_t)(byte + adjust);
+    uint8_t value = (uint8_t)(subtract ? byte - adjust : byte + adjust);
     awb_cpu_logic_flags(cpu, value, 0x80);
     if (adjust_low) cpu->flags |= FLAG_AF;
     if (adjust_high) cpu->flags |= FLAG_CF;
-    /* OF is the signed overflow of the one add of the combined constant. */
-    if ((byte ^ value) & (adjust ^ value) & 0x80) cpu->flags |= FLAG_OF;
+    unsigned overflow = subtract ? (byte ^ adjust) & (byte ^ value) : (byte ^ value) & (adjust ^ value);
+    if (overflow & 0x80) cpu->flags |= FLAG_OF;
     cpu->r[AX] = (uint16_t)((cpu->r[AX] & 0xff00u) | value);
+}
+
+void awb_cpu_daa(awb_cpu *cpu)
+{
+    decimal_adjust(cpu, false);
+}
+
+bool awb_cpu_aam(awb_cpu *cpu, uint8_t base)
+{
+    if (base == 0) return true; /* divide error; nothing is touched */
+    uint8_t low = (uint8_t)cpu->r[AX];
+    uint8_t quotient = (uint8_t)(low / base);
+    uint8_t remainder = (uint8_t)(low % base);
+    awb_cpu_logic_flags(cpu, remainder, 0x80);
+    cpu->r[AX] = (uint16_t)((quotient << 8) | remainder);
+    return false;
 }
 
 uint16_t awb_cpu_add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,
