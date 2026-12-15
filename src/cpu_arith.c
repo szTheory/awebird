@@ -118,10 +118,8 @@ bool awb_cpu_idiv8(awb_cpu *cpu, uint8_t divisor)
     int64_t quotient = dividend / (int8_t)divisor; /* 64 bits: no INT_MIN / -1 trap */
     int64_t remainder = dividend % (int8_t)divisor;
     if (quotient > 127 || quotient < -127) return true; /* -128 faults too */
-    uint16_t cf_of = cpu->flags & (FLAG_CF | FLAG_OF);
     uint8_t low = (uint8_t)quotient;
-    awb_cpu_logic_flags(cpu, low, 0x80); /* PF, SF, ZF from AL; AF cleared */
-    cpu->flags |= cf_of;
+    awb_cpu_logic_flags(cpu, low, 0x80); /* CF, OF, AF cleared; PF, SF, ZF from AL */
     cpu->r[AX] = (uint16_t)(((uint8_t)remainder << 8) | low);
     return false;
 }

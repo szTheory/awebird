@@ -386,7 +386,7 @@ Hand vectors that hide bits: `hand/imul-6b-fits` and `hand/imul-6b-overflow`
 `hand/aam-0` (mask `0700`: the six status flags in a divide-error entry,
 register row `hand/aam-0`; `seq/aam-0-entry` hides the same bits).
 Divide vectors: `hand/div-` and `hand/idiv-` success vectors hide CF and OF only
-(mask `07D4`, the hidden multiply latch is deferred); `hand/fault-` and
+(mask `07D4`, the hidden multiply latch is deferred). The core clears CF and OF after a successful byte or word IDIV, as it does after DIV, but the vectors do not claim it; no vector can see a change there. `hand/fault-` and
 `hand/minzero-` vectors hide the six status flags (mask `0700`). The divide
 sequences hide the same bits under this note.
 
