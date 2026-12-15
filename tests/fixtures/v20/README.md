@@ -57,32 +57,46 @@ compared and a clear bit is ignored. Bits 12-15 read as one and bit 1 as one on
 the V30MZ, so both sides get that image whatever the V20 recorded.
 
 The mask starts from `flags-mask` in `metadata.json` (per reg value for
-groups). Ignored flags:
+groups). The curator then adds back the bits the project compares, by a table of
+rules each carrying its reason. The test program prints a mask register, one
+row per set of vectors that still hide a flag bit, and fails when a vector
+hides a bit no row names or a row matches no vector. The bits that are still
+ignored:
 
 | Forms | Ignored | Reason |
 | --- | --- | --- |
-| `08`-`0D`, `20`-`25`, `30`-`35`, `84`, `85`, `A8`, `A9`, `F6 /0`, `F7 /0`, and `/1 /4 /6` of `80`-`83` | AF | undefined after OR, AND, XOR and TEST |
-| `27`, `2F` | OF | undefined on the V20; V30MZ OF is checked by hand vectors |
-| `37`, `3F` | OF, SF, ZF, PF | undefined after ASCII adjust |
-| `69`, `6B`, `F6 /4 /5`, `F7 /4 /5` | SF, ZF, AF, PF | undefined after multiply |
+| `C0 C1 /0`-`/3` at count zero | OF | the V20 leaves OF unchanged at a rotate count of zero; the V30MZ count-zero OF rule is held by a hand vector |
+| `D2 D3 /0`-`/3` at count zero | OF | same |
+| `37` | OF, SF, ZF, PF | undefined after ASCII adjust |
+| `3F` | OF, SF, ZF, PF | undefined after ASCII adjust |
+| `69` | SF, ZF, AF, PF | undefined after multiply |
+| `6B` | SF, ZF, AF, PF | undefined after multiply |
+| `F6 /4 /5`, `F7 /4 /5` | SF, ZF, AF, PF | undefined after multiply |
 | `F6 /6 /7`, `F7 /6 /7` | OF, SF, ZF, AF, PF, CF | undefined after divide |
 | `D4`, `D5` | OF, AF, CF | undefined after BCD multiply and divide adjusts |
-| `C0 C1 D2 D3 /0`-`/3` | OF when the count is not 1 | defined only for a count of one |
-| `C0 C1 /4 /5 /7` | AF; OF when the count is not 1 | AF is undefined after a shift and OF is defined only for a count of one |
-| `D0 D1 /4 /5 /7` | AF | undefined after a shift |
-| `D2 D3 /4 /5 /7` | AF; OF when the count is not 1 | AF is undefined after a shift and OF is defined only for a count of one |
 
-Two rules add bits back to the upstream mask: OF is compared for `C0 C1 D0-D3`
-when the count is 1, and CF is compared for `/4 /5 /7` at every nonzero count,
-including counts of at least the operand width. CF is the last bit shifted out
-(WSCpuTest, `SHL`, `SHR` and `SAR` sections).
+Rules that add bits back to the upstream mask, all compared:
+
+- OF for `27` and `2F`: the V20 follows the combined adjustment.
+- AF for `08`-`0D`, `20`-`25`, `30`-`35`, `84`, `85`, `A8`, `A9`, `F6 /0`,
+  `F7 /0` and `/1 /4 /6` of `80`-`83`: AND, OR, XOR and TEST clear AF, and the
+  V20 data agrees.
+- OF and AF for `/4 /5 /7` of `C0 C1 D0`-`D3` at every count from 1 to 31.
+- CF for the same forms at every nonzero count, including counts of at least
+  the operand width. CF is the last bit shifted out (WSCpuTest, `SHL`, `SHR`
+  and `SAR` sections).
+- OF for `/0`-`/3` of `C0 C1 D0`-`D3` at every nonzero count.
+
+The `37` and `3F` rows, the multiply and divide rows and `D4 D5` hold forms the
+core does not run yet; later phases take their vectors when the rows are
+implemented.
 
 ## Exclusions
 
 `exclusions.txt` gives each file's total, admitted, selected and excluded
 counts. A case is excluded under the first class it matches. For every file,
 admitted plus excluded equals the corpus total. Over the whole corpus,
-2,621,079 cases are admitted and 503,921 excluded, of 3,125,000. Of the
+2,621,020 cases are admitted and 503,980 excluded, of 3,125,000. Of the
 admitted cases 3,848 are selected.
 
 | Class | Cases | Reason |
@@ -94,7 +108,7 @@ admitted cases 3,848 are selected.
 | `accepted-d4d5-immediate` | 19921 | `D4` and `D5` with a second byte other than `0A` run by project decision and are not documented cells. |
 | `shift-count-above-31` | 69757 | The V20 does not mask the shift count. |
 | `shift-count-0` | 959 | For `/4 /5 /7` the V20 leaves every flag, and the V30MZ sets SF, ZF and PF from the value. |
-| `daa-af-high` | 64 | `27` with AF=1, CF=0 and AL `9A`-`9F`: the V20 skips the `60` adjust. |
+| `daa-af-high` | 123 | `27` and `2F` with AF=1, CF=0 and AL `9A`-`9F`: the V20 skips the `60` adjust (64 cases for `27`, 59 for `2F`). |
 | `idiv-min-by-zero` | 0 | The most negative value divided by zero returns a result on the V30MZ. The corpus holds no such case. |
 | `budget-string-ram` | 11813 | String cases with more than 24 RAM entries, before and after together. Left out for size. |
 | `budget-enter-level` | 1745 | `C8` with a level above 3, except one level-31 case. Left out for size. |
@@ -102,7 +116,9 @@ admitted cases 3,848 are selected.
 The `shift-count-0`, `daa-af-high` and `idiv-min-by-zero` rules rest on the
 README of the WonderSwan CPU test (WSCpuTest) at commit `33e0d3b`. It has no
 license, so only facts are used, restated here. The `DAA` rule is an inference
-from its `DAS` section. All three are of medium confidence.
+from its `DAS` section; in the corpus every `2F` case of the class gives the
+original AL minus 6 (59 of 59) and no other `2F` case differs from the
+combined-adjustment rule. All three are of medium confidence.
 
 ## Disagreements with the core
 
