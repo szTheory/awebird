@@ -107,6 +107,14 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/grp82-or`, `hand/grp82-and`, `hand/grp82-xor` | `82 C8 0F` (`/1`), `82 E0 0F` (`/4`) and `82 F0 FF` (`/6`) behave as the `80` forms: AL `FF`, `0A` and `F0` with AH untouched (a sign-extended `FF` would flip AH in the XOR case); CF, OF and AF clear. | The members `/1 /4 /6` are accepted by decision (the manual lists `82` only for the other five); V20 hardware corpus; written arithmetic. | MEDIUM |
 | `hand/grp82-cmp` | `82 F8 05` with AL `05`: ZF and PF set, AX unchanged. | Manual Table A-1; V20 corpus. | HIGH for the V20, MEDIUM for the V30MZ |
 | `hand/grp82-mem` | `82 06 00 02 01` (`ADD byte [0200],01`) with `FF` at `20200`: the byte `00` is written back, CF ZF AF PF set, IP `0105`. | Manual Table A-1; V20 corpus; written arithmetic. | HIGH for the V20, MEDIUM for the V30MZ |
+| `hand/wait`, `seq/clock-wait` | `9B` (WAIT, the manual's POLL) consumes one byte: IP `0101`, no register, flag or memory change, nothing raised; 9 clocks. | Manual Table A-1 (POLL samples the POLLB pin; 9 clocks); WSdev holds POLLB low; WonderSwan CPU Test sees no wait and no exception (facts only). | MEDIUM |
+| `hand/fpo1-d8-mod1` | `D8 46 7F` (mod 1, one displacement byte): IP `0103`, nothing else changes, no memory access. | Manual Table A-1 (the FPO1 row prints a memory operand with displacement bytes, handled as a no-op, 1 clock); V20 hardware corpus (IP advances 3 for mod 1); WonderSwan CPU Test names no second byte. No V30MZ hardware datum exists for the memory form. | HIGH for the V20, MEDIUM for the V30MZ |
+| `hand/fpo1-d9-mod2` | `D9 86 34 12` (mod 2, two displacement bytes): IP `0104`. A decoder that stops after the ModRM byte would run `34 12` as `XOR AL,12`, so this vector tells the two lengths apart. | The same three sources as above. | HIGH for the V20, MEDIUM for the V30MZ |
+| `hand/fpo1-da-direct` | `DA 06 34 12` (mod 0 with rm 6, a direct address): IP `0104`. | The same three sources as above. | HIGH for the V20, MEDIUM for the V30MZ |
+| `hand/fpo1-db-mod0` | `DB 07` (mod 0, no displacement): IP `0102`. | The same three sources as above. | HIGH for the V20, MEDIUM for the V30MZ |
+| `hand/fpo1-es-override` | `26 D8 46 7F`: an `ES:` override before the escape changes nothing but the length, IP `0104`. | The same three sources as above. | MEDIUM |
+| `hand/fpo1-reg-d8` to `hand/fpo1-reg-df` | `D8 C0`, `D9 C1`, `DA C2`, `DB C3`, `DC C4`, `DD C5`, `DE C6`, `DF C7` (mod 3, accepted by decision): the escape consumes the ModRM byte only, IP `0102`, nothing else changes. These give each accepted mod 3 cell a behavior check. | Manual Table A-1 (FPO1 as a no-op); V20 hardware corpus (IP advances 2 for mod 3). No V30MZ datum for the register form. | MEDIUM |
+| `seq/clock-fpo1` | `D8 C0` costs 1 clock. | Manual Table A-1 (FPO1, 1 clock). | MEDIUM |
 | `seq/rep-insb`, `seq/rep-outsw` | One iteration per step: three `INSB` reads with CX falling to 0, and two `OUTSW` words written low byte then high byte to ports DX and DX+1; IP lands after the instruction. | Manual (REP INM, REP OUTM); written arithmetic. | MEDIUM |
 | `seq/rep-ins-irq`, `seq/rep-outs-irq` | An IRQ raised before step 2 of `F3 6C` or `F3 6E` with CX 3 stacks the IP of the `F3` byte (`0100`) after one iteration, CX 2; 32 clocks. The interrupted-repeat rule of the other string forms; held, unverified. | ws-test-suite expectation for the string forms, restated; no source for INS or OUTS. | LOW, held, unverified |
 | `F2` before `6C`-`6F` | Treated like `F3` (decision on REPNE, accepted and not listed; the manual lists only `REP INM` and `REP OUTM`). Probed as an accepted form. | Decision. | LOW |
@@ -252,6 +260,8 @@ DAA takes 3 clocks in the core against 10 in manual Table A-1, and the MUL and I
 
 `INS` takes 6 clocks and `OUTS` 7 in the core, as manual Table A-1 lists them (`INM`, `OUTM`). WSdev prints 5 for all four forms and says its 5 differs from the official datasheet; the manual figures are kept and the 5 is a documented gap, not used. `seq/clock-ins-b` and `seq/clock-outs-b` pin 6 and 7.
 
+`WAIT` takes 9 clocks in the core, as the manual and WonderSwan CPU Test give it; WSdev prints 10. The 9 is kept and the 10 is a documented gap, not used. `seq/clock-wait` pins 9.
+
 ## Unverified defaults
 
 Four behaviors are held by the core and by the sequences named below, and none has
@@ -264,6 +274,10 @@ described as verified anywhere in the repository.
 | A trap after `POP SS` or `MOV SS` | The trap is dropped, not deferred: the instruction after the load is trapped, nothing is stacked for the load itself. WSdev says "delayed". The two differ only when the next instruction clears TF, and by decision no vector separates them. | `seq/trap-pop-ss-no-trap`, `seq/trap-mov-ss-no-trap` pin only what both readings share. | WSdev wording against the manual's suppression. | LOW |
 | More than three redundant prefixes on an interrupted REP | An interrupted `REP` with eight `ES` prefixes stacks the IP of the first prefix byte. The manual limits restorable prefixes to three. | `seq/rep-es8-movsb-irq` | ws-test-suite expectation, hardware basis unstated. | LOW |
 | Loads of DS and ES, and an `IRET` with IF already set | They open no IRQ window (D6). The manual's lead sentence says "segment register" while its list and WSdev name SS only; STSWS disagrees. | `seq/win-sti-pop-ds`, `seq/win-sti-mov-ds`, `seq/win-sti-pop-es`, `seq/win-sti-mov-es`, `seq/win-iret-if-already-1` | Conflicting. | LOW |
+
+## Unverified default, FPO1 memory forms
+
+The coprocessor escapes `D8` to `DF` consume the ModRM byte and the displacement bytes the addressing mode defines (mod 0 with rm 6: two, mod 1: one, mod 2: two, mod 0 otherwise and mod 3: none), read no memory and cost 1 clock. Evidence in rank order: the manual Table A-1 FPO1 row prints a memory operand with displacement bytes and the differences table says it is handled as a no-op (MEDIUM-HIGH for the length); the V20 hardware corpus advances IP by the same lengths (HIGH for the V20); WonderSwan CPU Test lists "2 byte NOPs (1 cycle)" and names no second byte, consistent with the register form (LOW-MEDIUM). Verdict: consume the ModRM byte and the displacement, MEDIUM. Residual risk: no V30MZ hardware datum exists for the memory form, so a V30MZ that consumes only the ModRM byte would differ and nothing here could show it. Held by `hand/fpo1-d8-mod1`, `hand/fpo1-d9-mod2`, `hand/fpo1-da-direct`, `hand/fpo1-db-mod0`, `hand/fpo1-es-override`; a hardware source that disagrees flips the rule in one place (the `decode` call of the `D8` to `DF` case in `src/cpu.c`) and in those vectors.
 
 ## Unverified defaults, Phase 22
 

@@ -455,6 +455,8 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0x99: /* CWD */
         r[DX] = r[AX] & 0x8000u ? 0xffffu : 0u;
         return 1;
+    case 0x9b: return 9; /* WAIT (POLL): the manual has the CPU sample the POLLB pin, WSdev holds it low
+                            and WonderSwan CPU Test sees no wait and no exception, so it is a one-byte no-op */
     case 0x9c: push(m, awb_cpu_flags_image(cpu)); return 2; /* PUSHF */
     case 0x9d: awb_cpu_restore_flags(cpu, pop(m)); return 3; /* POPF */
     case 0x9e: /* SAHF: only SF, ZF, AF, PF and CF come from AH. */
@@ -598,6 +600,15 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         return 6;
     case 0xee: awb_out(m, (uint8_t)r[DX], reg_byte(cpu, 0)); return 6;
     case 0xef: out_word(m, (uint8_t)r[DX], r[AX]); return 6;
+    case 0xd8: case 0xd9: case 0xda: case 0xdb: case 0xdc: case 0xdd: case 0xde: case 0xdf:
+        /* FPO1 coprocessor escape, handled as a no-op that takes one clock. It consumes the ModRM
+         * byte and the displacement its addressing mode defines and makes no memory access.
+         * Evidence in rank order: the manual's FPO1 row prints a memory operand with displacement
+         * bytes, the V20 hardware corpus advances IP by the same lengths, and WonderSwan CPU Test
+         * names no second byte. No V30MZ datum exists for the memory form (MEDIUM). */
+        op = decode(m, segment_override);
+        (void)op;
+        return 1;
     case 0xf4: /* HLT; with IF clear it stays halted, see tests/fixtures/v30mz/README.md
                   "HLT with interrupts disabled (INT-06)" */
         cpu->halted = true; return 1;

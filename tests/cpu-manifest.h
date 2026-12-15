@@ -183,8 +183,10 @@ static const struct {
     uint8_t first, last, subs;
     const char *reason;
 } pending_rows[] = {
-    {0x9b, 0x9b, 0, "POLL"},
-    {0xd8, 0xdf, 0, "FPO1"}
+    /* The table holds no forms. The row below has an empty range (first above
+     * last), so no loop body runs and no opcode matches. The whole table and its
+     * consumers are removed in this phase. */
+    {1, 0, 0, "inert"}
 };
 
 /* Behavior the core runs but gets wrong. Each vector named here must still
