@@ -35,6 +35,8 @@
  *   AWB_MUTANT_SHIFT_OF_COUNT1_ONLY  OF is set only for a count of one: any other count
  *                                 of D0 to D3 restores the OF it had before
  *   AWB_MUTANT_MULU_ZF_FIXED      MUL (F6 /4, F7 /4) leaves ZF clear on both models
+ *   AWB_MUTANT_PUSH_SP_OLD        PUSH SP (54, or FF /6 with mod 3 and rm 4) rewrites the pushed
+ *                                 word to the SP from before the step
  * Function-level mutants replace one function of src/cpu_arith.c (built under a _real
  * name in a private object library) with a wrapper defined below:
  *   AWB_MUTANT_FN_BOUND_UNSIGNED  BOUND compares value and bounds as unsigned numbers
@@ -108,9 +110,10 @@ unsigned awb_cpu_step(awb_machine *machine)
         ++prefixes;
         group_opcode = awb_read(machine, ((uint32_t)cpu->cs << 4) + (uint16_t)(cpu->ip + prefixes));
     }
-    unsigned group_sub = (awb_read(machine, ((uint32_t)cpu->cs << 4) +
-                                                (uint16_t)(cpu->ip + prefixes + 1)) >> 3) & 7;
-    (void)group_opcode; (void)group_sub;
+    uint8_t group_modrm = awb_read(machine, ((uint32_t)cpu->cs << 4) +
+                                                (uint16_t)(cpu->ip + prefixes + 1));
+    unsigned group_sub = (group_modrm >> 3) & 7;
+    (void)group_opcode; (void)group_sub; (void)group_modrm;
 #ifdef AWB_MUTANT_DROP_SUB
     if (group_opcode == AWB_MUTANT_DROP_SUB && group_sub == AWB_MUTANT_SUB) return 0;
 #endif
@@ -220,6 +223,11 @@ unsigned awb_cpu_step(awb_machine *machine)
 #ifdef AWB_MUTANT_MULU_ZF_FIXED
     if (executes && (group_opcode == 0xf6 || group_opcode == 0xf7) && group_sub == 4)
         cpu->flags = (uint16_t)(cpu->flags & ~FLAG_ZF);
+#endif
+#ifdef AWB_MUTANT_PUSH_SP_OLD
+    if (executes && (group_opcode == 0x54 || (group_opcode == 0xff && group_sub == 6 &&
+                                              (group_modrm & 0xc7) == 0xc4)))
+        write_word(machine, cpu->ss, cpu->r[SP], sp_before);
 #endif
     return clocks;
 }

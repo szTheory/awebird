@@ -365,6 +365,7 @@ Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `
 | `cpu_shift_af_count0_rejected` | a shift restores AF at a masked count of zero | `AWB_MUTANT_SHIFT_AF_COUNT0` | `hand/shl-count0-af-of:` |
 | `cpu_shift_of_count1_only_rejected` | a shift sets OF only for a count of one | `AWB_MUTANT_SHIFT_OF_COUNT1_ONLY` | `hand/shl-cl2-of:` |
 | `cpu_mulu_zf_fixed_rejected` | MUL leaves ZF clear on both console models | `AWB_MUTANT_MULU_ZF_FIXED` | `hand/mulu-ff-sphinx:` |
+| `cpu_push_sp_old_rejected` | PUSH SP stores the SP from before the decrement | `AWB_MUTANT_PUSH_SP_OLD` (after the step of `54`, or `FF /6` with mod 3 and rm 4, the pushed word is rewritten to the SP taken before the step) | `hand/push-sp(-ff\|-wrap)?: ` |
 | `cpu_bound_unsigned_rejected` | BOUND compares the value and the bounds as unsigned numbers | `AWB_MUTANT_FN_BOUND_UNSIGNED` | `hand/bound-negative-in:` |
 | `cpu_bound_equal_out_rejected` | BOUND treats equality with a bound as out of range | `AWB_MUTANT_FN_BOUND_EQUAL_OUT` | `hand/bound-lower-eq:` |
 | `cpu_idiv_b_m128_ok_rejected` | IDIV byte accepts the quotient -128 instead of faulting | `AWB_MUTANT_FN_IDIV_B_M128_OK` | `hand/fault-idiv-b-m128:` |

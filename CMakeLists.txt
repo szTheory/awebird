@@ -183,6 +183,7 @@ if(BUILD_TESTING)
   awb_cpu_mutant(shift_af_count0 AWB_MUTANT_SHIFT_AF_COUNT0 "hand/shl-count0-af-of: ")
   awb_cpu_mutant(shift_of_count1_only AWB_MUTANT_SHIFT_OF_COUNT1_ONLY "hand/shl-cl2-of: ")
   awb_cpu_mutant(mulu_zf_fixed AWB_MUTANT_MULU_ZF_FIXED "hand/mulu-ff-sphinx: ")
+  awb_cpu_mutant(push_sp_old AWB_MUTANT_PUSH_SP_OLD "hand/push-sp(-ff|-wrap)?: ")
 
   # Function-level mutants: the shim wraps one function of src/cpu_arith.c.
   function(awb_cpu_fn_mutant name definition pattern)
