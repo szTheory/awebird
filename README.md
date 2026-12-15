@@ -254,7 +254,9 @@ tests build the CPU with one defect each, such as a dropped or no-op opcode, an
 unfiltered POPF or IRET store, a closed inhibit window, a trap that is never
 taken or taken in the wrong order, or an HLT that wakes with interrupts
 disabled. Others change one rule of the arithmetic: the return address of a
-divide error, the OF of DAA, the AF and OF of a shift, or the ZF of MUL. Each
+divide error, the OF of DAA, the AF and OF of a shift, or the ZF of MUL. Four more change a decision inside the core: IDIV accepting
+the quotient -128 or -32768 instead of raising the divide error, and BOUND
+comparing unsigned or treating equality with a bound as out of range. Each
 must fail with a message that names the opcode, the group form or the vector.
 
 With pinned Metis configured, the build also generates `awebird-instructions.ws`.

@@ -196,6 +196,9 @@ if(BUILD_TESTING)
       -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-mutant-${name}>)
   endfunction()
   awb_cpu_fn_mutant(bound_unsigned AWB_MUTANT_FN_BOUND_UNSIGNED "hand/bound-negative-in: ")
+  awb_cpu_fn_mutant(bound_equal_out AWB_MUTANT_FN_BOUND_EQUAL_OUT "hand/bound-lower-eq: ")
+  awb_cpu_fn_mutant(idiv_b_m128_ok AWB_MUTANT_FN_IDIV_B_M128_OK "hand/fault-idiv-b-m128: ")
+  awb_cpu_fn_mutant(idiv_w_m32768_ok AWB_MUTANT_FN_IDIV_W_M32768_OK "hand/fault-idiv-w-m32768: ")
 
   # expect-failure refuses arguments that a CMake list would split or drop.
   foreach(bad empty semicolon)
