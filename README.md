@@ -224,6 +224,32 @@ turns the snake down. The matched run without the direction press continues
 right, and the run with no input stays at the title. Planar 4bpp, Color
 EEPROM, sound DMA and wider cartridge compatibility remain open.
 
+## CPU checks
+
+`ctest --test-dir build -R '^cpu_opcodes$'` runs the instruction vectors on a
+flat test bus. A coverage gate compares the core with a hand-written manifest
+of the documented V30MZ forms. It fails when a documented form that should run
+reports unsupported, when a form still listed as pending starts to run, and
+when a documented form that runs has no passing vector. The test prints the
+pending forms that remain. The vector set includes a curated, pinned subset
+of [SingleStepTests/v20](https://github.com/SingleStepTests/v20), described in
+[its README](tests/fixtures/v20/README.md).
+
+`replay_baseline` replays the generated cartridges through the libretro core
+and compares video, audio and save digests with the committed v1.7 values in
+`tests/fixtures/replay-v1.7.json`. A CPU change that alters what those
+cartridges show or save fails it. `replay_baseline_open` adds the open
+Chips1 and Wondersnake cartridges when both fixtures are configured.
+
+With pinned Metis configured, the build also generates `awebird-instructions.ws`.
+It is a boot stub that runs `CBW`, `CWD`, `XLAT`, `CMC`, `STC`, `SAHF`, `LAHF`
+and `IN AX,DX` and draws one PASS or FAIL row for each. `instructions_metis`
+boots it through the public API, and `libretro_instructions` boots it through
+the libretro core. Both also boot a second cartridge with one wrong
+expectation and require FAIL on exactly that row. The hosts are a headless
+Metis boot and a headless libretro frontend. No hardware, Steam Deck or
+RetroArch run was made for these checks.
+
 ## License
 
 AweBird is licensed under [Apache 2.0](LICENSE). The libfuturo dispatcher
