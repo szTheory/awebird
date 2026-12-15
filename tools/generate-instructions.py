@@ -44,7 +44,7 @@ REVERSED = 1 << 9  # Palette 1.
 # characters) and its status word at tile column 10 + 14 * column, on tile row 1 + line.
 # Both hosts and tests/instruction-rows.py repeat this rule.
 ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
-         "das", "aaa", "aas", "aam", "aad", "div", "idiv", "div-err", "bound")
+         "das", "aaa", "aas", "aam", "aad", "div", "idiv", "div-err", "bound", "push-sp")
 ROWS_PER_COLUMN = (len(ORDER) + 1) // 2
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
@@ -52,6 +52,9 @@ HANDLER_AX = 0x050A  # AX as the handler found it, before the handler uses AX
 BOUNDS = 0x0530  # BOUND's lower and upper words
 # The vector 1 handler counts its entries and keeps the stacked IP.
 TRAP_COUNT, TRAP_IP = 0x0510, 0x0512
+
+# 16-bit register numbers in ModRM order.
+AX, CX, DX, BX, SP, BP, SI, DI = range(8)
 
 # Short jumps, taken on the named condition. Flipping bit 0 inverts one.
 JO, JNO, JC, JNC, JZ, JNZ, JS, JNS, JP, JNP = 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x78, 0x79, 0x7A, 0x7B
@@ -118,6 +121,18 @@ class Row(Program):
     def require_cl(self, value):
         self.emit(0x80, 0xF9, self.expected(value, 0xFF))  # cmp cl, value
         self.fail_if(JNZ)
+
+    def mov_reg(self, destination, source):
+        self.emit(0x89, 0xC0 | source << 3 | destination)  # mov destination, source (16-bit)
+
+    def cmp_reg(self, left, right):
+        self.emit(0x39, 0xC0 | right << 3 | left)  # cmp left, right (16-bit)
+
+    def sub_byte(self, register, amount):
+        self.emit(0x83, 0xE8 | register, amount)  # sub register, amount (sign-extended byte)
+
+    def add_byte(self, register, amount):
+        self.emit(0x83, 0xC0 | register, amount)  # add register, amount (sign-extended byte)
 
     def jump_forward(self, opcode):
         self.emit(opcode, 0)
@@ -407,6 +422,23 @@ def check_bound(p):
     require_handler_ax(p, 0x000B)
 
 
+def check_push_sp(p):
+    # hand/push-sp and hand/push-sp-ff: both encodings store SP - 2, the value after the decrement.
+    p.mov_reg(BX, SP)
+    p.emit(0x54, 0x58)  # push sp; pop ax
+    p.sub_byte(BX, 2)
+    p.cmp_reg(AX, BX)
+    p.fail_if(JNZ)
+    p.add_byte(BX, 2)
+    p.emit(0xFF, 0xF4, 0x58)  # push sp through FF /6; pop ax
+    p.sub_byte(BX, 2)
+    p.cmp_reg(AX, BX)
+    p.fail_if(JNZ)
+    p.add_byte(BX, 2)
+    p.cmp_reg(BX, SP)  # the stack is as it was
+    p.fail_if(JNZ)
+
+
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
@@ -414,6 +446,7 @@ CHECKS = {
     "into": check_into, "rep": check_rep, "lock": check_lock, "trap": check_trap,
     "das": check_das, "aaa": check_aaa, "aas": check_aas, "aam": check_aam, "aad": check_aad,
     "div": check_div, "idiv": check_idiv, "div-err": check_div_err, "bound": check_bound,
+    "push-sp": check_push_sp,
 }
 
 

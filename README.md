@@ -260,11 +260,11 @@ comparing unsigned or treating equality with a bound as out of range. Each
 must fail with a message that names the opcode, the group form or the vector.
 
 With pinned Metis configured, the build also generates `awebird-instructions.ws`.
-It is a boot stub that runs twenty-five instructions or behaviors: `CBW`, `CWD`,
+It is a boot stub that runs twenty-six instructions or behaviors: `CBW`, `CWD`,
 `XLAT`, `CMC`, `STC`, `SAHF`, `LAHF`, `IN AX,DX`, `INT3`, `PUSHF`, `POPF`,
 `INT n`, `INTO`, `REP` before a non-string instruction, `LOCK`, the
 single-step trap, `DAS`, `AAA`, `AAS`, `AAM`, `AAD`, `DIV`, `IDIV`, the divide
-error entry and `BOUND`. It draws one PASS or FAIL row for each. `instructions_metis`
+error entry, `BOUND` and `PUSH SP`. It draws one PASS or FAIL row for each. `instructions_metis`
 boots it through the public API, and `libretro_instructions` boots it through
 the libretro core. Both also boot a second cartridge with one wrong
 expectation and require FAIL on exactly that row. The hosts are a headless

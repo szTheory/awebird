@@ -1,8 +1,10 @@
 """Fail unless the generator, the Metis stub, the libretro host and CMake name the same rows.
 
-usage: instruction-rows.py GENERATOR STUB_SOURCE LIBRETRO_HOST [NEW_ROW ...]
+usage: instruction-rows.py GENERATOR STUB_SOURCE LIBRETRO_HOST README [NEW_ROW ...]
 
 The NEW_ROW arguments are the names CMake registered broken-cartridge tests for.
+The README must state the row count as an English numeral in the sentence
+"runs <numeral> instructions or behaviors".
 The files are read as text, except the generator, whose ORDER tuple is loaded.
 """
 
@@ -13,6 +15,12 @@ import sys
 
 # The rows that predate the per-row broken-cartridge tests. They share one pair of tests.
 LEGACY = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap")
+
+
+# The screen holds 17 lines in each of two columns (18 tile rows, the first is blank).
+MAX_ROWS = 34
+NUMERALS = {25: "twenty-five", 26: "twenty-six", 27: "twenty-seven", 28: "twenty-eight", 29: "twenty-nine",
+            30: "thirty", 31: "thirty-one", 32: "thirty-two", 33: "thirty-three", 34: "thirty-four"}
 
 
 def quoted(text):
@@ -34,10 +42,10 @@ def number(text, pattern, what):
 
 
 def main():
-    if len(sys.argv) < 4:
+    if len(sys.argv) < 5:
         sys.exit(__doc__)
-    generator, stub, host = (Path(argument) for argument in sys.argv[1:4])
-    cmake_rows = sys.argv[4:]
+    generator, stub, host, readme = (Path(argument) for argument in sys.argv[1:5])
+    cmake_rows = sys.argv[5:]
 
     sys.path.insert(0, str(generator.parent))  # the generator imports wonderswan_rom
     spec = importlib.util.spec_from_file_location("generate_instructions", generator)
@@ -56,6 +64,14 @@ def main():
             extra = [name for name in rows if name not in order]
             problems.append(f"{owner} rows differ from the generator ORDER: missing {missing}, extra {extra}, "
                             f"same set in another order: {sorted(rows) == sorted(order) and rows != order}")
+    if len(order) > MAX_ROWS:
+        problems.append(f"the generator ORDER has {len(order)} rows; the screen limit is {MAX_ROWS} (17 lines in each of two columns)")
+    claimed = re.search(r"runs ([a-z-]+) instructions or behaviors", " ".join(readme.read_text().split()))
+    if not claimed:
+        problems.append("the README has no sentence 'runs <numeral> instructions or behaviors'")
+    elif claimed.group(1) != NUMERALS.get(len(order)):
+        problems.append(f"the README says {claimed.group(1)!r} instructions or behaviors; the generator has {len(order)} rows "
+                        f"({NUMERALS.get(len(order), 'no numeral in this check')!r})")
     if len(set(order)) != len(order):
         problems.append("the generator ORDER repeats a row")
     for name in order:
