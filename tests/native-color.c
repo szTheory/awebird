@@ -298,6 +298,189 @@ static void sram_session(lf_instance *instance, const lf_run_request *request,
     CHECK(fflush(stdout) == 0);
 }
 
+/* IDs are spelled out here so that a changed macro or table row is caught. */
+static void check_sram_profiles(void)
+{
+    const char *const id = "awebird-wonderswan-color-sram-cartridge-v1";
+    const char *const configuration = "awebird-color-sram-cartridge";
+    CHECK(strcmp(AWB_LF_COLOR_SRAM_PROFILE, id) == 0);
+    lf_profile profile = {.struct_size = sizeof(profile)};
+    CHECK(lf_get_profile(id, NULL, &profile) == LF_OK);
+    CHECK(strcmp(profile.profile_id, id) == 0);
+    CHECK(strcmp(profile.effective_configuration_id, configuration) == 0);
+    CHECK(profile.video_format == LF_VIDEO_RGB24 && profile.video_bytes_per_pixel == 3);
+    CHECK(profile.api_revision == 1 && profile.behavior_revision == 1);
+    CHECK(lf_get_profile(id, "awebird-color-cartridge", &profile) == LF_UNSUPPORTED);
+
+    uint32_t supported = 0;
+    CHECK(lf_get_capability(id, NULL, LF_CAP_IN_MEMORY_MEDIA_COPY, &supported) == LF_OK &&
+          supported);
+    supported = 0;
+    CHECK(lf_get_capability(id, configuration, LF_CAP_IN_MEMORY_MEDIA_COPY, &supported) == LF_OK &&
+          supported);
+    CHECK(lf_get_capability(id, NULL, LF_CAP_SNAPSHOT, &supported) == LF_UNSUPPORTED && !supported);
+    CHECK(lf_get_capability(id, NULL, LF_CAP_CONCURRENT_USE, &supported) == LF_UNSUPPORTED &&
+          !supported);
+
+    const char *const old_id = "awebird-wonderswan-color-cartridge-v1";
+    CHECK(lf_get_profile(old_id, NULL, &profile) == LF_OK);
+    CHECK(strcmp(profile.profile_id, old_id) == 0);
+    CHECK(strcmp(profile.effective_configuration_id, "awebird-color-cartridge") == 0);
+    CHECK(profile.api_revision == 1 && profile.behavior_revision == 1);
+    CHECK(lf_get_profile(old_id, configuration, &profile) == LF_UNSUPPORTED);
+    CHECK(lf_get_capability(old_id, NULL, LF_CAP_IN_MEMORY_MEDIA_COPY, &supported) ==
+          LF_UNSUPPORTED && !supported);
+}
+
+/* Neither copy nor import may touch caller storage when there is no span. */
+static void check_no_media(lf_instance *instance, lf_status expected)
+{
+    uint8_t bytes[SRAM_BYTES];
+    memset(bytes, GUARD, sizeof(bytes));
+    lf_media_info info, before;
+    memset(&info, GUARD, sizeof(info));
+    info.struct_size = sizeof(info);
+    memcpy(&before, &info, sizeof(info));
+    CHECK(lf_copy_media(instance, bytes, sizeof(bytes), &info) == expected);
+    for (size_t i = 0; i < sizeof(bytes); ++i) CHECK(bytes[i] == GUARD);
+    CHECK(memcmp(&info, &before, sizeof(info)) == 0);
+    CHECK(lf_import_media(instance, AWB_LF_CARTRIDGE_SRAM, bytes, sizeof(bytes)) == expected);
+}
+
+static void check_sram_refusals(lf_instance *instance, const uint8_t expected[SRAM_BYTES],
+                                uint64_t generation)
+{
+    uint8_t bytes[SRAM_BYTES + 1];
+    memset(bytes, 0xC3, sizeof(bytes));
+    lf_media_info info, before;
+    memset(&info, GUARD, sizeof(info));
+    info.struct_size = sizeof(info);
+    memcpy(&before, &info, sizeof(info));
+    CHECK(lf_copy_media(instance, bytes, SRAM_BYTES - 1, &info) == LF_BUFFER_TOO_SMALL);
+    for (size_t i = 0; i < sizeof(bytes); ++i) CHECK(bytes[i] == 0xC3);
+    CHECK(memcmp(&info, &before, sizeof(info)) == 0);
+    check_sram(instance, expected, generation);
+
+    CHECK(lf_import_media(instance, "wrong-sram-kind", bytes, SRAM_BYTES) == LF_UNSUPPORTED);
+    check_sram(instance, expected, generation);
+    static const size_t extents[] = {SRAM_BYTES - 1, SRAM_BYTES + 1, 0};
+    for (size_t i = 0; i < sizeof(extents) / sizeof(extents[0]); ++i) {
+        CHECK(lf_import_media(instance, AWB_LF_CARTRIDGE_SRAM, bytes, extents[i]) ==
+              LF_INVALID_ARGUMENT);
+        check_sram(instance, expected, generation);
+    }
+}
+
+/* Copy the cart, declare a save type and repair the footer checksum. */
+static void with_save_type(uint8_t *copy, const uint8_t *rom, uint8_t save_type)
+{
+    memcpy(copy, rom, CART_BYTES);
+    copy[CART_BYTES - 5] = save_type;
+    uint16_t sum = 0;
+    for (size_t i = 0; i < CART_BYTES - 2; ++i) sum = (uint16_t)(sum + copy[i]);
+    copy[CART_BYTES - 2] = (uint8_t)sum;
+    copy[CART_BYTES - 1] = (uint8_t)(sum >> 8);
+}
+
+static void sram_check(lf_instance *instance, const lf_run_request *request, char **paths)
+{
+    check_sram_profiles();
+    check_no_media(instance, LF_INVALID_ARGUMENT);
+
+    uint8_t *rom = read_file(paths[0], CART_BYTES);
+    uint8_t *firmware = read_file(paths[1], SPHINX_BYTES);
+    uint8_t *battery_free = read_file(paths[2], CART_BYTES);
+    const awb_lf_cartridge_request_v1 sram_request = {
+        sizeof(sram_request), rom, CART_BYTES, firmware, SPHINX_BYTES,
+    };
+    const awb_lf_cartridge_request_v1 battery_free_request = {
+        sizeof(battery_free_request), battery_free, CART_BYTES, firmware, SPHINX_BYTES,
+    };
+    const char *const configuration = "awebird-color-sram-cartridge";
+    static const uint8_t zeros[SRAM_BYTES];
+    uint8_t progress[SRAM_BYTES];
+    fill_progress(progress);
+
+    expect_load(instance, &battery_free_request, LF_OK, configuration);
+    check_no_media(instance, LF_UNSUPPORTED);
+
+    /* Refusals before guest work, over imported content. */
+    expect_load(instance, &sram_request, LF_OK, configuration);
+    check_sram(instance, zeros, 0);
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        CHECK(lf_import_media(instance, AWB_LF_CARTRIDGE_SRAM, progress, sizeof(progress)) ==
+              LF_OK);
+        check_sram(instance, progress, 0);
+        check_sram(instance, progress, 0);
+    }
+    check_sram_refusals(instance, progress, 0);
+
+    /* Refused replacement loads leave the live session and its SRAM. */
+    for (uint64_t frame = 1; frame <= 4; ++frame) step(instance, request, frame, 0);
+    check_marker(request->video_data, restored_marker);
+    uint8_t *altered = malloc(CART_BYTES);
+    CHECK(altered != NULL);
+    with_save_type(altered, rom, 1);
+    CHECK(memcmp(altered, rom, CART_BYTES) == 0);
+    awb_lf_cartridge_request_v1 altered_request = sram_request;
+    altered_request.cartridge_data = altered;
+    static const uint8_t unsupported[] = {2, 3, 4, 5, 0x10, 0x20, 0x50};
+    for (size_t i = 0; i < sizeof(unsupported); ++i) {
+        with_save_type(altered, rom, unsupported[i]);
+        expect_load(instance, &altered_request, LF_UNSUPPORTED, NULL);
+    }
+    check_sram(instance, progress, 0);
+    step(instance, request, 5, 0);
+    check_marker(request->video_data, restored_marker);
+
+    lf_instance *old = NULL;
+    CHECK(lf_create(AWB_LF_COLOR_PROFILE, NULL, &old) == LF_OK);
+    expect_load(old, &battery_free_request, LF_OK, "awebird-color-cartridge");
+    expect_load(old, &sram_request, LF_UNSUPPORTED, NULL);
+
+    uint8_t mono_firmware[ASWAN_BYTES];
+    memset(mono_firmware, 0x90, sizeof(mono_firmware));
+    awb_lf_cartridge_request_v1 mono_request = sram_request;
+    mono_request.firmware_data = mono_firmware;
+    mono_request.firmware_size_bytes = sizeof(mono_firmware);
+    lf_instance *mono = NULL;
+    CHECK(lf_create(AWB_LF_CARTRIDGE_PROFILE, NULL, &mono) == LF_OK);
+    expect_load(mono, &mono_request, LF_UNSUPPORTED, NULL);
+    CHECK(lf_destroy(&mono) == LF_OK);
+
+    /* Reload starts fresh; a second instance and the old profile share nothing. */
+    lf_instance *second = NULL;
+    CHECK(lf_create(AWB_LF_COLOR_SRAM_PROFILE, NULL, &second) == LF_OK);
+    expect_load(second, &sram_request, LF_OK, configuration);
+    expect_load(instance, &sram_request, LF_OK, configuration);
+    check_sram(instance, zeros, 0);
+    for (uint64_t frame = 1; frame <= 5; ++frame) {
+        step(instance, request, frame, frame == 5 ? UINT32_C(1) << 10 : 0);
+    }
+    check_sram(instance, progress, 2);
+    check_sram(second, zeros, 0);
+    check_no_media(old, LF_UNSUPPORTED);
+    for (uint64_t frame = 1; frame <= 4; ++frame) step(second, request, frame, 0);
+    check_marker(request->video_data, empty_marker);
+    check_sram(second, zeros, 0);
+
+    /* Refusals after guest work, including a late import of different bytes. */
+    check_sram_refusals(instance, progress, 2);
+    CHECK(lf_import_media(instance, AWB_LF_CARTRIDGE_SRAM, zeros, sizeof(zeros)) ==
+          LF_INVALID_ARGUMENT);
+    check_sram(instance, progress, 2);
+
+    expect_load(instance, &sram_request, LF_OK, configuration);
+    check_sram(instance, zeros, 0);
+
+    CHECK(lf_destroy(&second) == LF_OK);
+    CHECK(lf_destroy(&old) == LF_OK);
+    free(altered);
+    free(battery_free);
+    free(firmware);
+    free(rom);
+}
+
 int main(int argc, char **argv)
 {
     check_profile();
@@ -322,11 +505,13 @@ int main(int argc, char **argv)
         sram_session(instance, &request, SRAM_READ, argv + 2);
     } else if (argc == 4 && strcmp(argv[1], "sram-empty") == 0) {
         sram_session(instance, &request, SRAM_EMPTY, argv + 2);
+    } else if (argc == 5 && strcmp(argv[1], "sram-check") == 0) {
+        sram_check(instance, &request, argv + 2);
     } else {
         fprintf(stderr,
                 "Usage: %s diagnostic CART SPHINX ASWAN SRAM_CART | replay ROM SPHINX |\n"
                 "       sram-write CART SPHINX SAVE_OUT | sram-read CART SPHINX SAVE_IN |\n"
-                "       sram-empty CART SPHINX\n", argv[0]);
+                "       sram-empty CART SPHINX | sram-check CART SPHINX BATTERY_FREE_CART\n", argv[0]);
         return EXIT_FAILURE;
     }
     CHECK(lf_destroy(&instance) == LF_OK);

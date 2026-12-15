@@ -10,6 +10,10 @@ function(run_sram)
   endif()
 endfunction()
 
+# Admission and refusal first: the restore only counts when these pass.
+run_sram(sram-check "${COLOR_SRAM_CART}" "${SPHINX}" "${CART}")
+message(STATUS "Color SRAM admission and refusal checks passed")
+
 set(save "${work}/color-sram.bin")
 run_sram(sram-empty "${COLOR_SRAM_CART}" "${SPHINX}")
 run_sram(sram-write "${COLOR_SRAM_CART}" "${SPHINX}" "${save}")
