@@ -339,6 +339,24 @@ Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `
 | `cpu_hlt_wake_rejected` | an IRQ line wakes HLT with IF clear | `AWB_MUTANT_HLT_WAKE` | `seq/hlt-if0-stays-halted:` |
 | `cpu_drop_f6_6_rejected` | DIV byte (F6 /6) is not implemented | `AWB_MUTANT_DROP_SUB=0xf6`, `AWB_MUTANT_SUB=6` | `opcode F6 /6 (reg|mem): documented form reports unsupported` |
 | `cpu_nop_f6_6_rejected` | DIV byte (F6 /6) does nothing | `AWB_MUTANT_NOP_SUB=0xf6`, `AWB_MUTANT_SUB=6` | `hand/div-b-rem:` |
+| `cpu_drop_2f_rejected` | DAS is not implemented | `AWB_MUTANT_DROP=0x2f` | `opcode 2F[^:]*: documented form reports unsupported` |
+| `cpu_nop_2f_rejected` | DAS does nothing | `AWB_MUTANT_NOP=0x2f` | `hand/das-9a-af:` |
+| `cpu_drop_37_rejected` | AAA is not implemented | `AWB_MUTANT_DROP=0x37` | `opcode 37[^:]*: documented form reports unsupported` |
+| `cpu_nop_37_rejected` | AAA does nothing | `AWB_MUTANT_NOP=0x37` | `hand/aaa-0a:` |
+| `cpu_drop_3f_rejected` | AAS is not implemented | `AWB_MUTANT_DROP=0x3f` | `opcode 3F[^:]*: documented form reports unsupported` |
+| `cpu_nop_3f_rejected` | AAS does nothing | `AWB_MUTANT_NOP=0x3f` | `hand/aas-0a:` |
+| `cpu_drop_d4_rejected` | AAM is not implemented | `AWB_MUTANT_DROP=0xd4` | `opcode D4[^:]*: (documented|accepted) form reports unsupported` |
+| `cpu_nop_d4_rejected` | AAM does nothing | `AWB_MUTANT_NOP=0xd4` | `hand/aam-16:` |
+| `cpu_drop_d5_rejected` | AAD is not implemented | `AWB_MUTANT_DROP=0xd5` | `opcode D5[^:]*: (documented|accepted) form reports unsupported` |
+| `cpu_nop_d5_rejected` | AAD does nothing | `AWB_MUTANT_NOP=0xd5` | `hand/aad-16:` |
+| `cpu_drop_62_rejected` | BOUND is not implemented | `AWB_MUTANT_DROP=0x62` | `opcode 62[^:]*: documented form reports unsupported` |
+| `cpu_nop_62_rejected` | BOUND does nothing | `AWB_MUTANT_NOP=0x62` | `hand/bound-below:` |
+| `cpu_drop_f6_7_rejected` | IDIV byte (F6 /7) is not implemented | `AWB_MUTANT_DROP_SUB=0xf6`, `AWB_MUTANT_SUB=7` | `opcode F6 /7 (reg|mem): documented form reports unsupported` |
+| `cpu_nop_f6_7_rejected` | IDIV byte (F6 /7) does nothing | `AWB_MUTANT_NOP_SUB=0xf6`, `AWB_MUTANT_SUB=7` | `hand/idiv-b-m7-by-2:` |
+| `cpu_drop_f7_6_rejected` | DIV word (F7 /6) is not implemented | `AWB_MUTANT_DROP_SUB=0xf7`, `AWB_MUTANT_SUB=6` | `opcode F7 /6 (reg|mem): documented form reports unsupported` |
+| `cpu_nop_f7_6_rejected` | DIV word (F7 /6) does nothing | `AWB_MUTANT_NOP_SUB=0xf7`, `AWB_MUTANT_SUB=6` | `hand/div-w-rem:` |
+| `cpu_drop_f7_7_rejected` | IDIV word (F7 /7) is not implemented | `AWB_MUTANT_DROP_SUB=0xf7`, `AWB_MUTANT_SUB=7` | `opcode F7 /7 (reg|mem): documented form reports unsupported` |
+| `cpu_nop_f7_7_rejected` | IDIV word (F7 /7) does nothing | `AWB_MUTANT_NOP_SUB=0xf7`, `AWB_MUTANT_SUB=7` | `hand/idiv-w-m7-by-2:` |
 
 The persistent mutants cover the new opcodes, the writable-flag filter of POPF and IRET (the only checks that see an unfiltered store, because the V20 vectors, the PUSHF image and the flag comparison all mask it), the trap, each inhibit window, the trap order and the HLT pin. Defects of INT n operand order, INTO with OF clear, the CX count of an ignored REP, the LOCK clock, the PUSHF image and the IRQ entry image were each shown to fail the CPU test in a scratch copy and are caught by the hand vectors and sequences named in their messages.
 

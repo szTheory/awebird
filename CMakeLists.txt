@@ -141,6 +141,27 @@ if(BUILD_TESTING)
   awb_cpu_mutant(drop_f6_6 "AWB_MUTANT_DROP_SUB=0xf6;AWB_MUTANT_SUB=6"
     "opcode F6 /6 (reg|mem): documented form reports unsupported")
   awb_cpu_mutant(nop_f6_6 "AWB_MUTANT_NOP_SUB=0xf6;AWB_MUTANT_SUB=6" "hand/div-b-rem: ")
+  awb_cpu_mutant(drop_2f AWB_MUTANT_DROP=0x2f "opcode 2F[^:]*: documented form reports unsupported")
+  awb_cpu_mutant(nop_2f AWB_MUTANT_NOP=0x2f "hand/das-9a-af: ")
+  awb_cpu_mutant(drop_37 AWB_MUTANT_DROP=0x37 "opcode 37[^:]*: documented form reports unsupported")
+  awb_cpu_mutant(nop_37 AWB_MUTANT_NOP=0x37 "hand/aaa-0a: ")
+  awb_cpu_mutant(drop_3f AWB_MUTANT_DROP=0x3f "opcode 3F[^:]*: documented form reports unsupported")
+  awb_cpu_mutant(nop_3f AWB_MUTANT_NOP=0x3f "hand/aas-0a: ")
+  awb_cpu_mutant(drop_d4 AWB_MUTANT_DROP=0xd4 "opcode D4[^:]*: (documented|accepted) form reports unsupported")
+  awb_cpu_mutant(nop_d4 AWB_MUTANT_NOP=0xd4 "hand/aam-16: ")
+  awb_cpu_mutant(drop_d5 AWB_MUTANT_DROP=0xd5 "opcode D5[^:]*: (documented|accepted) form reports unsupported")
+  awb_cpu_mutant(nop_d5 AWB_MUTANT_NOP=0xd5 "hand/aad-16: ")
+  awb_cpu_mutant(drop_62 AWB_MUTANT_DROP=0x62 "opcode 62[^:]*: documented form reports unsupported")
+  awb_cpu_mutant(nop_62 AWB_MUTANT_NOP=0x62 "hand/bound-below: ")
+  awb_cpu_mutant(drop_f6_7 "AWB_MUTANT_DROP_SUB=0xf6;AWB_MUTANT_SUB=7"
+    "opcode F6 /7 (reg|mem): documented form reports unsupported")
+  awb_cpu_mutant(nop_f6_7 "AWB_MUTANT_NOP_SUB=0xf6;AWB_MUTANT_SUB=7" "hand/idiv-b-m7-by-2: ")
+  awb_cpu_mutant(drop_f7_6 "AWB_MUTANT_DROP_SUB=0xf7;AWB_MUTANT_SUB=6"
+    "opcode F7 /6 (reg|mem): documented form reports unsupported")
+  awb_cpu_mutant(nop_f7_6 "AWB_MUTANT_NOP_SUB=0xf7;AWB_MUTANT_SUB=6" "hand/div-w-rem: ")
+  awb_cpu_mutant(drop_f7_7 "AWB_MUTANT_DROP_SUB=0xf7;AWB_MUTANT_SUB=7"
+    "opcode F7 /7 (reg|mem): documented form reports unsupported")
+  awb_cpu_mutant(nop_f7_7 "AWB_MUTANT_NOP_SUB=0xf7;AWB_MUTANT_SUB=7" "hand/idiv-w-m7-by-2: ")
 
   # expect-failure refuses arguments that a CMake list would split or drop.
   foreach(bad empty semicolon)
