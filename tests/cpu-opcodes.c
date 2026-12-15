@@ -261,6 +261,8 @@ static const char *run_steps(awb_machine *machine, const sequence_vector *sequen
 {
     const cpu_vector *vector = &sequence->vector;
     unsigned clocks = 0;
+    if (sequence->irq.status && !sequence->irq.from_step)
+        return failure(vector, "irq status is set but from_step is 0, so no IRQ is ever raised");
     for (unsigned step = 1; step <= sequence->steps; ++step) {
         if (sequence->irq.from_step == step) set_irq_lines(machine, sequence, true);
         clocks = awb_cpu_step(machine);
@@ -372,9 +374,11 @@ static const flat_byte f1_ram[] = {{0x10100, 0x90}, {0x10101, 0xf1}};
 #define SEQ_REGS(sp, cs, ip, flags) \
     {0, 0, 0, 0, (sp), 0, 0, 0, (cs), 0x2000, 0x3000, 0x4000, (ip), (flags)}
 #define SEQ_WAKE(id, ram, ram_n, out, irq_from, clocks, raw_check, raw) \
+    SEQ_WAKE_STATUS(id, ram, ram_n, out, irq_from, 0x08, clocks, raw_check, raw)
+#define SEQ_WAKE_STATUS(id, ram, ram_n, out, irq_from, status, clocks, raw_check, raw) \
     {{id, 0x0fd5, SEQ_REGS(0x1000, 0x1000, 0x0100, 0x0202), SEQ_REGS(0x0ffa, 0x5000, 0x0300, 0x0002), \
       ram, ram_n, out, 6, NULL, 0, 0x40ffe, false, false}, \
-     .steps = 2, .irq = {0x20, 0x08, 0x08, irq_from, 0}, .last_clocks = clocks, \
+     .steps = 2, .irq = {0x20, (status), 0x08, irq_from, 0}, .last_clocks = clocks, \
      .check_raw_flags = raw_check, .raw_flags = raw}
 
 static const sequence_vector seq_ok = SEQ_WAKE("self/seq-ok", wake_ram, 6, wake_out, 2, 32, true, 0x0002);
@@ -387,9 +391,12 @@ static const sequence_vector seq_unsupported = {
      SEQ_REGS(0x1000, 0x1000, 0x0102, 0x0002), f1_ram, 2, NULL, 0, NULL, 0, 0, false, false},
     .steps = 2
 };
-/* Same expectation as seq_ok but the lines are never raised, so the CPU stays put. */
+/* Same expectation as seq_ok but no line has status, so the CPU stays put. */
 static const sequence_vector seq_lines_unset =
-    SEQ_WAKE("self/seq-lines-unset", wake_ram, 6, wake_out, 0, 0, false, 0);
+    SEQ_WAKE_STATUS("self/seq-lines-unset", wake_ram, 6, wake_out, 0, 0x00, 0, false, 0);
+/* A status line is set but from_step is 0, so the IRQ would never be raised. */
+static const sequence_vector seq_irq_never_raised =
+    SEQ_WAKE("self/seq-irq-never-raised", wake_ram, 6, wake_out, 0, 0, false, 0);
 static const sequence_vector seq_wrong_raw =
     SEQ_WAKE("self/seq-wrong-raw", wake_ram, 6, wake_out, 2, 32, true, 0x0202);
 
@@ -412,7 +419,7 @@ static bool expect(awb_machine *machine, const cpu_vector *vector, const char *w
     return false;
 }
 
-enum { SELF_TESTS = 19 };
+enum { SELF_TESTS = 20 };
 
 static int self_test(awb_machine *machine)
 {
@@ -437,6 +444,7 @@ static int self_test(awb_machine *machine)
     passed += expect_sequence(machine, &seq_wrong_clocks, "clocks expected 31, got 32");
     passed += expect_sequence(machine, &seq_unsupported, "unsupported instruction at step 2");
     passed += expect_sequence(machine, &seq_lines_unset, "SP expected 0FFA, got 1000");
+    passed += expect_sequence(machine, &seq_irq_never_raised, "from_step is 0");
     passed += expect_sequence(machine, &seq_wrong_raw, "raw flags expected 0202, got 0002");
     printf("cpu_opcodes_selftest: %u of %u\n", passed, SELF_TESTS);
     return passed == SELF_TESTS ? EXIT_SUCCESS : EXIT_FAILURE;
