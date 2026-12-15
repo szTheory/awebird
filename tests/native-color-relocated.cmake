@@ -14,15 +14,19 @@ endfunction()
 run_sram(sram-check "${COLOR_SRAM_CART}" "${SPHINX}" "${CART}")
 message(STATUS "Color SRAM admission and refusal checks passed")
 
-set(save "${work}/color-sram.bin")
-run_sram(sram-empty "${COLOR_SRAM_CART}" "${SPHINX}")
-run_sram(sram-write "${COLOR_SRAM_CART}" "${SPHINX}" "${save}")
-file(SIZE "${save}" save_size)
-if(NOT save_size EQUAL 8192)
-  fail("Color SRAM save holds ${save_size} bytes, expected 8192")
+# The test host runs sram-empty, sram-write and sram-read as fresh processes and
+# binds the backing to its identity. It locks with fcntl.
+if(CMAKE_HOST_UNIX)
+  execute_process(COMMAND "${PYTHON}" -B "${SOURCE}/tests/color-sram-host.py"
+    "${executable}" "${COLOR_SRAM_CART}" "${COLOR_SRAM_OTHER_CART}" "${SPHINX}" "${work}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+  if(NOT "${status}" STREQUAL "0")
+    fail("Installed Color SRAM restore failed (${status}):\n${output}\n${errors}")
+  endif()
+  message(STATUS "${output}")
+else()
+  message(STATUS "Color SRAM restore and backing isolation skipped: the test host needs fcntl")
 endif()
-run_sram(sram-read "${COLOR_SRAM_CART}" "${SPHINX}" "${save}")
-message(STATUS "Color SRAM restored in a fresh process")
 
 if(ASWAN)
   execute_process(COMMAND "${executable}" diagnostic "${CART}" "${SPHINX}" "${ASWAN}" "${SRAM_CART}"
