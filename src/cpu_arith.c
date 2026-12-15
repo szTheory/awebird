@@ -17,10 +17,13 @@ void awb_cpu_daa(awb_cpu *cpu)
     uint8_t byte = (uint8_t)cpu->r[AX];
     bool adjust_low = (byte & 0x0f) > 9 || (cpu->flags & FLAG_AF) != 0;
     bool adjust_high = byte > 0x99 || (cpu->flags & FLAG_CF) != 0;
-    uint8_t value = (uint8_t)(byte + (adjust_low ? 6 : 0) + (adjust_high ? 0x60 : 0));
+    uint8_t adjust = (uint8_t)((adjust_low ? 0x06 : 0) + (adjust_high ? 0x60 : 0));
+    uint8_t value = (uint8_t)(byte + adjust);
     awb_cpu_logic_flags(cpu, value, 0x80);
     if (adjust_low) cpu->flags |= FLAG_AF;
     if (adjust_high) cpu->flags |= FLAG_CF;
+    /* OF is the signed overflow of the one add of the combined constant. */
+    if ((byte ^ value) & (adjust ^ value) & 0x80) cpu->flags |= FLAG_OF;
     cpu->r[AX] = (uint16_t)((cpu->r[AX] & 0xff00u) | value);
 }
 

@@ -390,7 +390,10 @@ static void check_compiled_arithmetic(awb_machine *m)
     assert(awb_cpu_step(m) && m->cpu.r[AX] == 0x0242 && (m->cpu.flags & 0x801) == 0x801);
     m->cpu.flags &= (uint16_t)~0x84;
     assert(awb_cpu_step(m) && m->cpu.r[CX] == 0xffff && (m->cpu.flags & 0x85) == 0x85);
-    assert(awb_cpu_step(m) && m->cpu.r[AX] == 0x02a2 && (m->cpu.flags & 0x11) == 1);
+    /* SHL CX,32 above masks to zero: it clears AF and OF = CF xor top bit = 0.
+     * DAA on AL=42 with CF set adds 60: A2, CF set, AF clear, OF set (66 + 96
+     * overflows), SF set, ZF and PF clear. */
+    assert(awb_cpu_step(m) && m->cpu.r[AX] == 0x02a2 && (m->cpu.flags & 0x8d5) == 0x881);
     assert(awb_cpu_step(m) && m->cpu.r[BX] == 0x8000 && (m->cpu.flags & 0x801) == 0x801);
     assert(awb_cpu_step(m) && m->cpu.r[AX] == 0xa200 && m->cpu.r[DX] == 2);
     assert((m->cpu.flags & 0x801) == 0x801 && m->cpu.ip == sizeof(code));

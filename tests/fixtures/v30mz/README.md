@@ -53,13 +53,16 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/shl-count0` | A count of zero sets SF, ZF and PF from the value, keeps CF and, with AF clear in the input, leaves AF clear; OF follows the formula on the unchanged value. All flags compared. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/shr-count0` | As above, for SHR. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/sar-count0` | As above, for SAR. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
-| `hand/daa-9a-af` | AL=`9A` with AF set adds `06` and `60`. OF is masked. | Encoding: manual. The WSCpuTest DAS section says AL > `99` is compared first and describes DAA as the same calculation, so applying that order to DAA is an inference. | MEDIUM |
+| `hand/daa-9a-af` | AL=`9A` with AF set adds `06` and `60`; OF stays clear. All flags compared. | Encoding: manual. The WSCpuTest DAS section says AL > `99` is compared first and describes DAA as the same calculation, so applying that order to DAA is an inference. | MEDIUM |
 | `hand/hlt` | The CPU halts with IP past the one-byte instruction. | Encoding and name: manual. Behavior: 8086 family. | MEDIUM |
 | `hand/out-dx-al` | Writes AL to the port in DX. | Encoding: manual. Behavior: 8086 family. | MEDIUM |
 | `hand/mov-moffs-al` | Writes AL to the direct address in DS. | Encoding: manual. Behavior: 8086 family. | MEDIUM |
 | `hand/rep-stosb` | Stores AL three times at ES:DI and leaves CX zero. | Encoding: manual. Behavior: 8086 family. | MEDIUM |
 | `hand/inc-ax` | INC of `7FFF` sets OF, SF, AF and PF and keeps CF. | Encoding: manual. Behavior: 8086 family. | MEDIUM |
-| `hand/daa-7a-of` | AL=`7A` adjusts to `80` and sets OF, as the addition would. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
+| `hand/daa-7a-of` | AL=`7A` adjusts to `80` and sets OF, as the single addition of the combined constant would. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
+| `hand/daa-fa-original-al` | AL=`FA`, AF and CF clear: low and high both come from the original AL, so AL becomes `60` with AF and CF set, OF clear (`F017`). | Encoding: manual. Rule: DAA original-AL rule; the V20 data supports the combined constant in all 9,936 admitted cases. | MEDIUM |
+| `hand/daa-7f-cf-of` | AL=`7F` with CF set becomes `E5`, AF and CF set, OF set because 127 plus 102 overflows as one add (`F893`). | Same. | MEDIUM |
+| `hand/daa-cf-in` | AL=`00` with CF set becomes `60`: CF set, AF clear, OF clear, PF set (`F007`). | Same. | MEDIUM |
 | `hand/mulu-aswan` | MULU clears AF, PF and SF, and clears ZF on ASWAN. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/mulu-sphinx` | MULU clears AF, PF and SF, and sets ZF on SPHINX. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/shl-cl2-of` | For a count above one, OF is CF xor the top bit of the result. All flags compared. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
@@ -125,6 +128,8 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/win-iret-if-already-1` | `IRET` with IF already 1 and a popped IF of 1 opens no window: the IRQ raised before step 2 stacks `0110`. | Decision D6 (the manual speaks of IF changing). | LOW |
 | `seq/trap-rep-iteration` | With TF set, `F3 AA` and CX=3 run one iteration per step; the trap follows the first iteration with stacked IP `0100` (the first byte of the prefixed instruction), CX 2, 25 clocks. Held, unverified. | The research default; no source. | LOW, held, unverified |
 | `seq/rep-es8-movsb-irq` | `F3`, eight `26` bytes and `A4` with CX=2: an IRQ raised before step 2 enters with stacked IP `0100`, the first prefix byte, after one iteration; 32 clocks. Held, unverified. | ws-test-suite `rep_es8_movsb_irq` expectation (restated; hardware basis unstated). The manual limits restorable prefixes to three, so more than three is unverified. | LOW, held, unverified |
+
+DAS follows later in Phase 22 with the same rule. DAA takes 3 clocks in the core against 10 in manual Table A-1; the difference is kept so replay timing does not move.
 
 `INS` and `OUTS` (`6C` to `6F`) under a REP prefix stay pending until Phase 23; REP before them still reports unsupported.
 
@@ -224,7 +229,6 @@ removed with the fix.
 | Bug | Difference | Cases | Phase |
 | --- | --- | --- | --- |
 | B4 | PUSH SP stores SP from before the decrement | every case that runs `54`, or `FF /6` with SP | 23 |
-| B7 | DAA clears OF | `hand/daa-7a-of` | 22 |
 | B8 | MULU sets only CF and OF | `hand/mulu-aswan`, `hand/mulu-sphinx` | 22 |
 
 B6, the value of AF after a shift count of zero, is also mapped to Phase 22.

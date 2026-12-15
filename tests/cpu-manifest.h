@@ -206,7 +206,6 @@ static const struct {
     const char *id, *bug;
     int phase;
 } pending_fixes[] = {
-    {"hand/daa-7a-of", "B7", 22},    /* DAA clears OF */
     {"hand/mulu-aswan", "B8", 22},   /* MULU leaves AF, PF, SF and ZF */
     {"hand/mulu-sphinx", "B8", 22}
 };
