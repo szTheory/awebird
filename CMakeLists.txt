@@ -198,6 +198,15 @@ if(BUILD_TESTING)
   awb_cpu_mutant(nop_6e AWB_MUTANT_NOP=0x6e "hand/outs-b: ")
   awb_cpu_mutant(drop_6f AWB_MUTANT_DROP=0x6f "opcode 6F[^:]*: documented form reports unsupported")
   awb_cpu_mutant(nop_6f AWB_MUTANT_NOP=0x6f "hand/outs-w: ")
+  # Phase 23: opcode 82, WAIT and the D8 to DF escapes.
+  awb_cpu_mutant(drop_82 AWB_MUTANT_DROP=0x82 "opcode 82[^:]*: documented form reports unsupported")
+  awb_cpu_mutant(nop_82 AWB_MUTANT_NOP=0x82 "hand/grp82-")
+  awb_cpu_mutant(drop_9b AWB_MUTANT_DROP=0x9b "opcode 9B: documented form reports unsupported")
+  awb_cpu_mutant(wait_skips_byte AWB_MUTANT_WAIT_SKIPS_BYTE "hand/wait: ")
+  awb_cpu_mutant(drop_d8_df "AWB_MUTANT_DROP_LO=0xd8;AWB_MUTANT_DROP_HI=0xdf"
+    "opcode D[8-9A-F][^:]*: (documented|accepted) form reports unsupported")
+  awb_cpu_mutant(nop_d8_df "AWB_MUTANT_NOP_LO=0xd8;AWB_MUTANT_NOP_HI=0xdf" "hand/fpo1-")
+  awb_cpu_mutant(fpo1_modrm_only AWB_MUTANT_FPO1_MODRM_ONLY "hand/fpo1-")
 
   # Function-level mutants: the shim wraps one function of src/cpu_arith.c.
   function(awb_cpu_fn_mutant name definition pattern)

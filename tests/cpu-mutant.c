@@ -5,12 +5,17 @@
  *   AWB_MUTANT_DROP=<op>          drop the opcode (report it unsupported)
  *   AWB_MUTANT_NOP=<op>           turn it into a one-byte no-op
  *   AWB_MUTANT_SKIP_OUT=<op>      skip the port write of a one-byte OUT, keep its clocks
+ *   AWB_MUTANT_DROP_LO=<op> with AWB_MUTANT_DROP_HI=<op>   drop every opcode in the range
+ *   AWB_MUTANT_NOP_LO=<op> with AWB_MUTANT_NOP_HI=<op>     turn every opcode in the range into
+ *                                 a no-op that skips the opcode byte and its ModRM byte
  * Group forms are picked by the ModRM reg field of the byte after the opcode, and the
  * opcode is looked for after any segment override, LOCK or REP prefix bytes:
  *   AWB_MUTANT_DROP_SUB=<op> with AWB_MUTANT_SUB=<n>   drop the form <op> /<n>
  *   AWB_MUTANT_NOP_SUB=<op> with AWB_MUTANT_SUB=<n>    turn it into a no-op that skips
  *                                 its prefixes and its opcode byte
  * Behavior mutants:
+ *   AWB_MUTANT_WAIT_SKIPS_BYTE    WAIT (9B) also skips the byte after it
+ *   AWB_MUTANT_FPO1_MODRM_ONLY    D8 to DF with a displacement consume only the ModRM byte
  *   AWB_MUTANT_NO_TRAP            the single-step trap is never taken
  *   AWB_MUTANT_NO_WINDOW=<op>     the IRQ inhibit window after <op> is closed
  *   AWB_MUTANT_ALWAYS_WINDOW=<op> <op> always opens the window, whatever IF was
@@ -149,6 +154,17 @@ unsigned awb_cpu_step(awb_machine *machine)
         return 1;
     }
 #endif
+#ifdef AWB_MUTANT_DROP_LO
+    if (opcode >= AWB_MUTANT_DROP_LO && opcode <= AWB_MUTANT_DROP_HI) return 0;
+#endif
+#ifdef AWB_MUTANT_NOP_LO
+    /* A one-byte no-op of an escape would leave its ModRM byte to run as an instruction and
+     * make the failure depend on that byte; the range no-op skips both bytes instead. */
+    if (opcode >= AWB_MUTANT_NOP_LO && opcode <= AWB_MUTANT_NOP_HI) {
+        cpu->ip = (uint16_t)(cpu->ip + 2);
+        return 1;
+    }
+#endif
 #ifdef AWB_MUTANT_SKIP_OUT
     if (opcode == AWB_MUTANT_SKIP_OUT) {
         ++cpu->ip;
@@ -245,6 +261,14 @@ unsigned awb_cpu_step(awb_machine *machine)
     if (executes && (group_opcode == 0x54 || (group_opcode == 0xff && group_sub == 6 &&
                                               (group_modrm & 0xc7) == 0xc4)))
         write_word(machine, cpu->ss, cpu->r[SP], sp_before);
+#endif
+#ifdef AWB_MUTANT_WAIT_SKIPS_BYTE
+    if (executes && group_opcode == 0x9b) cpu->ip = (uint16_t)(cpu->ip + 1);
+#endif
+#ifdef AWB_MUTANT_FPO1_MODRM_ONLY
+    if (executes && group_opcode >= 0xd8 && group_opcode <= 0xdf &&
+        ((group_modrm >> 6) == 1 || (group_modrm >> 6) == 2 || (group_modrm & 0xc7) == 0x06))
+        cpu->ip = (uint16_t)(ip_before + prefixes + 2);
 #endif
 #ifdef AWB_MUTANT_POP_SP_INC_WINS
     if (executes && group_opcode == 0x8f && group_sub == 0 && (group_modrm & 0xc7) == 0xc4)

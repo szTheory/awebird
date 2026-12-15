@@ -421,6 +421,13 @@ Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `
 | `cpu_nop_6e_rejected` | OUTSB does nothing | `AWB_MUTANT_NOP=0x6e` | `hand/outs-b:` |
 | `cpu_drop_6f_rejected` | OUTSW (6F) is not implemented | `AWB_MUTANT_DROP=0x6f` | `opcode 6F[^:]*: documented form reports unsupported` |
 | `cpu_nop_6f_rejected` | OUTSW does nothing | `AWB_MUTANT_NOP=0x6f` | `hand/outs-w:` |
+| `cpu_drop_82_rejected` | Opcode 82 is not implemented | `AWB_MUTANT_DROP=0x82` | `opcode 82[^:]*: documented form reports unsupported` |
+| `cpu_nop_82_rejected` | Opcode 82 does nothing | `AWB_MUTANT_NOP=0x82` | `hand/grp82-` |
+| `cpu_drop_9b_rejected` | WAIT (9B) is not implemented | `AWB_MUTANT_DROP=0x9b` | `opcode 9B: documented form reports unsupported` |
+| `cpu_wait_skips_byte_rejected` | WAIT also skips the byte after it. A plain no-op of WAIT equals the correct behavior (one byte, nothing else) and would survive, so no such mutant is registered | `AWB_MUTANT_WAIT_SKIPS_BYTE` (after the step of `9B`, IP is advanced by one more byte) | `hand/wait: ` |
+| `cpu_drop_d8_df_rejected` | D8 to DF are not implemented | `AWB_MUTANT_DROP_LO=0xd8` with `AWB_MUTANT_DROP_HI=0xdf` | `opcode D[8-9A-F][^:]*: (documented|accepted) form reports unsupported` |
+| `cpu_nop_d8_df_rejected` | D8 to DF do nothing and consume no ModRM byte | `AWB_MUTANT_NOP_LO=0xd8` with `AWB_MUTANT_NOP_HI=0xdf` (IP advances by two, the opcode and ModRM bytes) | `hand/fpo1-` |
+| `cpu_fpo1_modrm_only_rejected` | A D8 to DF memory form with a displacement consumes only its ModRM byte: the behavior mutant of the displacement rule | `AWB_MUTANT_FPO1_MODRM_ONLY` (after the step, for mod 1, mod 2 or mod 0 with rm 6, IP is set to the start plus prefixes plus two) | `hand/fpo1-` |
 | `cpu_enter_level_mask4_rejected` | ENTER masks its level to four bits | `AWB_MUTANT_FN_ENTER_LEVEL_MASK4` | `hand/enter-31:` |
 | `cpu_enter_level_unmasked_rejected` | ENTER does not mask its level | `AWB_MUTANT_FN_ENTER_LEVEL_UNMASKED` | `hand/enter-32:` |
 | `cpu_bound_unsigned_rejected` | BOUND compares the value and the bounds as unsigned numbers | `AWB_MUTANT_FN_BOUND_UNSIGNED` | `hand/bound-negative-in:` |
