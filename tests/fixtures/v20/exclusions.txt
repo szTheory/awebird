@@ -5,7 +5,7 @@
 # accepted-d4d5-immediate: D4 and D5 with a second byte other than 0A execute by decision D2 and are not a documented cell
 # shift-count-above-31: the V20 does not mask the shift count
 # shift-count-0: for /4 /5 /7 the V20 leaves the flags and the V30MZ sets SF, ZF and PF
-# daa-af-high: DAA with AF=1, CF=0 and AL 9A-9F: the V20 skips the 60 adjust
+# daa-af-high: DAA or DAS with AF=1, CF=0 and AL 9A-9F: the V20 skips the 60 adjust
 # idiv-min-by-zero: signed divide of the most negative value by zero: the V30MZ returns a result
 # budget-string-ram: string case with more than 24 RAM entries, left out for the size budget
 # budget-enter-level: PREPARE with a level above 3, except one level-31 case, left out for the size budget
@@ -78,7 +78,7 @@ v1_native/2A.json.gz total=10000 admitted=10000 selected=16 undocumented-file=0 
 v1_native/2B.json.gz total=10000 admitted=10000 selected=16 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
 v1_native/2C.json.gz total=10000 admitted=10000 selected=8 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
 v1_native/2D.json.gz total=10000 admitted=10000 selected=8 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
-v1_native/2F.json.gz total=10000 admitted=10000 selected=8 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
+v1_native/2F.json.gz total=10000 admitted=9941 selected=8 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=59 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
 v1_native/30.json.gz total=10000 admitted=10000 selected=16 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
 v1_native/31.json.gz total=10000 admitted=10000 selected=16 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
 v1_native/32.json.gz total=10000 admitted=10000 selected=16 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
@@ -369,4 +369,4 @@ v1_native/FF.4.json.gz total=10000 admitted=10000 selected=16 undocumented-file=
 v1_native/FF.5.json.gz total=10000 admitted=10000 selected=8 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
 v1_native/FF.6.json.gz total=10000 admitted=10000 selected=16 undocumented-file=0 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
 v1_native/FF.7.json.gz total=10000 admitted=0 selected=0 undocumented-file=10000 v20-rep-prefix=0 accepted-fpo1-register=0 undocumented-reg-field=0 accepted-d4d5-immediate=0 shift-count-above-31=0 shift-count-0=0 daa-af-high=0 idiv-min-by-zero=0 budget-string-ram=0 budget-enter-level=0
-TOTAL total=3125000 admitted=2621079 selected=3848 undocumented-file=336000 v20-rep-prefix=16223 accepted-fpo1-register=19998 undocumented-reg-field=27441 accepted-d4d5-immediate=19921 shift-count-above-31=69757 shift-count-0=959 daa-af-high=64 idiv-min-by-zero=0 budget-string-ram=11813 budget-enter-level=1745
+TOTAL total=3125000 admitted=2621020 selected=3848 undocumented-file=336000 v20-rep-prefix=16223 accepted-fpo1-register=19998 undocumented-reg-field=27441 accepted-d4d5-immediate=19921 shift-count-above-31=69757 shift-count-0=959 daa-af-high=123 idiv-min-by-zero=0 budget-string-ram=11813 budget-enter-level=1745

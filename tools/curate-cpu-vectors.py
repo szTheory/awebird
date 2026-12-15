@@ -35,7 +35,7 @@ CLASSES = (
     ("shift-count-0",
      "for /4 /5 /7 the V20 leaves the flags and the V30MZ sets SF, ZF and PF"),
     ("daa-af-high",
-     "DAA with AF=1, CF=0 and AL 9A-9F: the V20 skips the 60 adjust"),
+     "DAA or DAS with AF=1, CF=0 and AL 9A-9F: the V20 skips the 60 adjust"),
     ("idiv-min-by-zero",
      "signed divide of the most negative value by zero: the V30MZ returns a result"),
     ("budget-string-ram",
@@ -218,7 +218,7 @@ def excluded_class(case, found):
         return "shift-count-above-31"
     if count == 0 and reg in (4, 5, 7):
         return "shift-count-0"
-    if (opcode == 0x27 and regs["flags"] & AF and not regs["flags"] & CF
+    if (opcode in (0x27, 0x2F) and regs["flags"] & AF and not regs["flags"] & CF
             and 0x9A <= regs["ax"] & 0xFF <= 0x9F):
         return "daa-af-high"
     if reg == 7 and ((opcode == 0xF6 and regs["ax"] == 0x8000
@@ -296,6 +296,30 @@ def select(cell, admitted):
     return list(chosen.values())
 
 
+# Flag bits the corpus metadata ignores but the project compares, one rule per row
+# with its reason. A row applies to the opcodes and sub-opcodes it names (None
+# means every reg value) and, when min_count is set, to a shift or rotate count at
+# or above it. The mask register in tests/cpu-manifest.h lists every bit that is
+# still ignored and must agree with this table.
+COMPARE_RULES = (
+    ("27 2F", None, OF, 0,
+     "the V20 DAA and DAS OF follows the combined adjustment (22-RESEARCH, V20 data)"),
+    ("08-0D 20-25 30-35 84-85 A8-A9", None, AF, 0,
+     "AND, OR, XOR and TEST clear AF; the V20 data agrees"),
+    ("F6-F7", (0,), AF, 0, "TEST clears AF; the V20 data agrees"),
+    ("80-83", (1, 4, 6), AF, 0, "OR, AND and XOR clear AF; the V20 data agrees"),
+    ("C0-C1 D0-D3", (4, 5, 7), OF | AF, 1,
+     "shift OF and AF follow the V30MZ rule at every count from 1; the V20 data agrees"),
+    ("C0-C1 D0-D3", (4, 5, 7), CF, 1,
+     "CF is the last bit shifted out at every nonzero count (WSCpuTest)"),
+    ("C0-C1 D0-D3", (0, 1, 2, 3), OF, 1,
+     "rotate OF follows the formula at every nonzero count; at count zero the V20 "
+     "leaves OF and the V30MZ rule is held by a hand vector"),
+)
+RULES = tuple((frozenset(opcodes(text)), subs, bits, minimum, why)
+              for text, subs, bits, minimum, why in COMPARE_RULES)
+
+
 def flags_mask(metadata, case, found):
     entry = metadata["opcodes"][f"{found.opcode:02X}"]
     if "reg" in entry:
@@ -305,12 +329,12 @@ def flags_mask(metadata, case, found):
         raise SystemExit("bad flags-mask in metadata")
     mask &= FLAG_BITS
     count = shift_count(case, found)
-    if count == 1:
-        mask |= OF
-    # The corpus metadata also ignores CF after D2 and D3, where it is the last
-    # bit shifted out for any nonzero count.
-    if count and found.reg in (4, 5, 7):
-        mask |= CF
+    for opcodes_, subs, bits, minimum, _ in RULES:
+        if found.opcode not in opcodes_ or (subs is not None and found.reg not in subs):
+            continue
+        if minimum and not (count and count >= minimum):
+            continue
+        mask |= bits
     return mask
 
 
