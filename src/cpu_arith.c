@@ -241,3 +241,11 @@ uint16_t awb_cpu_shift(awb_cpu *cpu, unsigned operation, bool word, uint16_t val
     cpu->flags = (uint16_t)((cpu->flags & ~FLAG_OF) | (overflow ? FLAG_OF : 0));
     return (uint16_t)result;
 }
+
+/* BOUND range test: true when the signed value is below the signed lower bound
+ * or above the signed upper bound (equality with either bound is in range). A
+ * lower bound above the upper bound is therefore always out of range. */
+bool awb_cpu_bound_fault(int16_t value, int16_t lower, int16_t upper)
+{
+    return value < lower || value > upper;
+}

@@ -180,7 +180,6 @@ static const struct {
     uint8_t first, last, subs;
     const char *reason;
 } pending_rows[] = {
-    {0x62, 0x62, 0, "CHKIND"},
     {0x6c, 0x6f, 0, "block I/O"},
     {0x82, 0x82, 0, "byte immediate group alias"},
     {0x8f, 0x8f, 0, "POP r/m16"},

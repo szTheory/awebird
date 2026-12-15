@@ -97,16 +97,16 @@ def verify(library, landscape, portrait, sram, firmware):
         )
         far_subroutine = bytes.fromhex(
             "60 1e f8 83 c0 ff 1f 61"  # pusha, push ds, clc, add ax,-1, pop ds, popa
-            " 8d 0e 01 00 f8 49 73 01 62"  # lea cx,[1]; clc; dec cx; jnc skips BOUND
+            " 8d 0e 01 00 f8 49 73 01 f1"  # lea cx,[1]; clc; dec cx; jnc skips an unsupported opcode
             " b8 01 00 d1 e0 3d 02 00"  # mov ax,1; shl ax,1; cmp ax,2
-            " 76 01 62"                  # jbe skips an unsupported opcode on success
+            " 76 01 f1"                  # jbe skips an unsupported opcode on success
             " ba c2 00 b8 fe ff ef"      # write FE and FF to adjacent ROM bank ports
             " 36 c7 06 24 04 34 12"  # mov word [ss:0x0424], 0x1234
             " c6 06 25 04 5a"       # mov byte [0x0425], 0x5a
             " a1 24 04"             # mov ax, [0x0424]
             " 3c 34 75 07"          # reject if AL is wrong
             " 8a c4 3c 5a 75 01"    # compare AH, reject if it is wrong
-            " cb 62"                # retf or stop with an unsupported opcode
+            " cb f1"                # retf or stop with an unsupported opcode
         )
         rom[0x30600:0x30600 + len(boot_stub)] = boot_stub
         rom[0x30640:0x30640 + len(far_subroutine)] = far_subroutine

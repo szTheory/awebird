@@ -116,7 +116,7 @@ static void check_prefixes(awb_machine *m)
         0xa0, 0x20, 0x00,             /* Segment resets to DS. */
         0x36, 0xf3, 0xa4,             /* REP MOVSB, SS source, ES destination. */
         0xf3, 0x2e, 0xa4,             /* REP and segment prefixes in the other order. */
-        0x36, 0x62,                   /* Fault identifies the opcode past the prefix. */
+        0x36, 0xf1,                   /* Fault identifies the opcode past the prefix. */
     };
     program(m, code, sizeof(code));
     m->cpu.es = 0x50;
@@ -134,7 +134,7 @@ static void check_prefixes(awb_machine *m)
     m->cpu.r[CX] = 1;
     assert(awb_cpu_step(m) && m->cpu.ip == 14 && m->ram[0x532] == 0x44);
     assert(!awb_cpu_step(m) && m->execution.instruction_address == 0x10f);
-    assert(m->execution.opcode == 0x62);
+    assert(m->execution.opcode == 0xf1);
 }
 
 static void check_stack_registers(awb_machine *m)

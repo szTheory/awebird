@@ -307,6 +307,15 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
             if (i != SP) r[i] = word;
         }
         return 8;
+    case 0x62: { /* BOUND r16, m16:16, memory operand only (CHKIND) */
+        op = decode(m, segment_override);
+        if (op.mode == 3) return 0;
+        int16_t lower = (int16_t)read_word_operand(m, op);
+        int16_t upper = (int16_t)read_word(m, op.segment, (uint16_t)(op.offset + 2));
+        if (!awb_cpu_bound_fault((int16_t)r[op.field], lower, upper)) return 13;
+        awb_cpu_enter_vector(m, 5); /* ip is already past the instruction (D6) */
+        return 20;
+    }
     case 0x68: word = fetch_word(m); push(m, word); return 3;
     case 0x69: case 0x6b: { /* IMUL r16, r/m16, immediate */
         op = decode(m, segment_override);

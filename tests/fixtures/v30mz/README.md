@@ -142,6 +142,9 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/fault-div-w-10000` | DX:AX=`00010000` by 1: quotient `10000h`, divide error, DX and AX unchanged (mask `0700`). | Range rule: Sacred Tech Scroll, V20 corpus. | MEDIUM |
 | `hand/fault-div-w-zero` | BX=0: divide error, DX:AX unchanged. | Same, and WSCpuTest. | MEDIUM |
 | `hand/fault-div-w-dx` | `F7 F2` DIV DX with DX=`0001` AX=`0000`: the divisor is DX, so `00010000h`/1 faults; the divisor is read before DX is written. | Same. | MEDIUM |
+| `hand/bound-in-range` | `62 06 00 02` BOUND AX,[0200], bounds `[0001, 000A]` at DS:`0200`, AX=`0005`: no register, flag or memory change, IP `0104` (mask `0FD5`). | Encoding: manual Table A-1. Range rule: Sacred Tech Scroll, WSCpuTest facts, V20 corpus. | MEDIUM |
+| `hand/bound-below` | Same bounds, AX=`0000`: vector 5 is taken at `5000:0300`; the stacked IP is `0104` (the instruction after the BOUND), CS `1000`, flags `FAD7`; IF and TF cleared. | Return address: V20 data (see "BOUND"); the manual is silent. | MEDIUM |
+| `hand/bound-above` | Same bounds, AX=`000B`: vector 5 is taken, stacked IP `0104`. | Same. | MEDIUM |
 
 ### Sequences
 
