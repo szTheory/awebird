@@ -241,7 +241,9 @@ of [SingleStepTests/v20](https://github.com/SingleStepTests/v20), described in
 and compares video, audio and save digests with the committed v1.7 values in
 `tests/fixtures/replay-v1.7.json`. A CPU change that alters what those
 cartridges show or save fails it. `replay_baseline_open` adds the open
-Chips1 and Wondersnake cartridges when both fixtures are configured.
+Chips1 and Wondersnake cartridges when both fixtures are configured. A
+close-out run can configure with `-DAWB_REQUIRE_OPEN_REPLAY=ON` to make a
+missing firmware image or fixture a configure error instead of a skipped test.
 
 With pinned Metis configured, the build also generates `awebird-instructions.ws`.
 It is a boot stub that runs `CBW`, `CWD`, `XLAT`, `CMC`, `STC`, `SAHF`, `LAHF`

@@ -65,6 +65,14 @@ if(BUILD_TESTING)
     add_test(NAME libretro_wondersnake COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-wondersnake.py"
       "$<TARGET_FILE:awebird_libretro>" "${AWB_WONDERSNAKE_FIXTURE}" --sphinx "${AWB_METIS_COLOR_FIRMWARE}")
   endif()
+  # Off by default. A close-out run turns it on so a missing input is an error
+  # instead of a replay_baseline_open test that is quietly not registered.
+  option(AWB_REQUIRE_OPEN_REPLAY "Fail configuration unless replay_baseline_open can be registered" OFF)
+  if(AWB_REQUIRE_OPEN_REPLAY AND NOT (AWB_METIS_FIRMWARE AND AWB_METIS_COLOR_FIRMWARE
+      AND AWB_CHIPS1_FIXTURE AND AWB_WONDERSNAKE_FIXTURE))
+    message(FATAL_ERROR "AWB_REQUIRE_OPEN_REPLAY needs both Metis firmware images and "
+      "the Chips1 and Wondersnake fixtures")
+  endif()
   if(AWB_METIS_FIRMWARE AND AWB_METIS_COLOR_FIRMWARE)
     set(replay_tool Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-replay.py")
     set(replay_inputs --carts "${CMAKE_CURRENT_BINARY_DIR}"
