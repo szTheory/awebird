@@ -35,6 +35,31 @@ void awb_cpu_daa(awb_cpu *cpu)
     decimal_adjust(cpu, false);
 }
 
+void awb_cpu_das(awb_cpu *cpu)
+{
+    decimal_adjust(cpu, true);
+}
+
+void awb_cpu_ascii_adjust(awb_cpu *cpu, bool subtract)
+{
+    uint8_t low = (uint8_t)cpu->r[AX];
+    uint8_t high = (uint8_t)(cpu->r[AX] >> 8);
+    bool adjust = (low & 0x0f) > 9 || (cpu->flags & FLAG_AF) != 0;
+    /* OF is cleared and PF set in both outcomes; SF, ZF, AF and CF follow the
+     * adjust (WSCpuTest facts). */
+    cpu->flags &= (uint16_t)~(FLAG_CF | FLAG_PF | FLAG_AF | FLAG_ZF | FLAG_SF | FLAG_OF);
+    cpu->flags |= FLAG_PF;
+    if (adjust) {
+        low = (uint8_t)((subtract ? low - 6 : low + 6) & 0x0f);
+        high = (uint8_t)(subtract ? high - 1 : high + 1);
+        cpu->flags |= FLAG_AF | FLAG_CF | FLAG_ZF;
+    } else {
+        low &= 0x0f;
+        cpu->flags |= FLAG_SF;
+    }
+    cpu->r[AX] = (uint16_t)((high << 8) | low);
+}
+
 bool awb_cpu_aam(awb_cpu *cpu, uint8_t base)
 {
     if (base == 0) return true; /* divide error; nothing is touched */

@@ -89,6 +89,14 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/lock-xchg` | `F0 87 06 20 05` still exchanges AX (`2222`) with the word `1111` at DS:0520. | Encoding: manual Table A-1. No V30MZ source for the effect beyond the manual's BUSLOCK entry. | LOW |
 | `hand/pushf` | PUSHF pushes `F003` as bytes `03 F0` for a stored word `0003`: bits 15-12 and bit 1 come from the image, whatever the stored word holds. | Encoding and clocks: manual Table A-1. Image: manual Figure 3-1. | HIGH for the image |
 | `hand/popf` | POPF of `0CD5` stores CF, PF, AF, ZF, SF, DF and OF and leaves SP two higher. The fixed bits are not taken from the word. | Encoding and clocks: manual Table A-1. Writable mask `0FD5`: manual Figure 3-1. | HIGH for the image, MEDIUM for the filter |
+| `hand/das-9a-af` | DAS on AL=`9A` with AF set: low and high adjusts both apply, AL becomes `34`, AF CF OF set, PF clear (`F813`). OF is the signed overflow of the single subtraction of `66`. | Encoding and clock: manual Table A-1. Rule: WSCpuTest DAS section, facts only; the V20 data supports it where it compares OF. | MEDIUM |
+| `hand/das-02-af` | DAS on AL=`02` with AF set: low only, AL becomes `FC`, AF SF PF set, CF and OF clear (`F096`). | Same. | MEDIUM |
+| `hand/das-fa-original-al` | DAS on AL=`FA` with AF and CF clear: both nibble tests use the original AL, so the constant is `66` and AL becomes `94`, AF CF SF set, OF clear (`F093`). | Same. | MEDIUM |
+| `hand/aaa-0a` | AAA on AX=`000A` (input OF and SF set): adjust, AX becomes `0100`, AF CF ZF PF set, SF and OF cleared (`F057`). | Encoding and clock: manual Table A-1. Rule: WSCpuTest AAA section, facts only. The V20 vectors compare CF and AF only, so SF ZF PF and OF are held by these hand vectors alone. | MEDIUM |
+| `hand/aaa-05` | AAA on AX=`0105` (input OF and ZF set): no adjust, AX unchanged, AF CF ZF OF cleared, SF and PF set (`F086`). | Same. | MEDIUM |
+| `hand/aaa-af-in` | AAA on AX=`0105` with AF set adjusts although AL is below 10: AX becomes `020B` (`F057`). | Same. | MEDIUM |
+| `hand/aas-0a` | AAS on AX=`050A` (input OF and SF set): AX becomes `0404`, flags as AAA (`F057`). | Same, AAS section. | MEDIUM |
+| `hand/aas-05` | AAS on AX=`0305` (input OF and ZF set): AX unchanged, `F086`. | Same. | MEDIUM |
 | `hand/aam-16` | `D4 10` on AL=`3C` gives AH=`03`, AL=`0C` (AX `030C`), PF set from AL, AF CF OF cleared from an input that has them set (`F006`). | Encoding: manual Table A-1. Flags: WSCpuTest. | MEDIUM |
 | `hand/aam-10` | `D4 0A` on AL=`3C` gives AH=`06`, AL=`00`, ZF and PF set, AF CF OF cleared (`F046`). | Same. | MEDIUM |
 | `hand/aam-0` | `D4 00` takes the divide error: vector 0 at `0000:0000` = `5000:0300`, stacked IP `0102` (the instruction after both bytes), stacked CS `1000`, AX unchanged, IF and TF cleared. The six status flags are hidden (mask `0700`, register row `hand/aam-0`) in the registers and in the stacked image. | Encoding: manual. Return address and flags: the next-instruction rule for divide errors (assumption A4); WSCpuTest says only that AX is not modified. | LOW (assumption A4) |
@@ -110,6 +118,9 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/int-n-iret` | `INT 21h`, a handler of one `IRET` at 5000:0200, then the program resumes at `0102` (the byte after the operand) with the original flags `0603` and SP `1000`; the `IRET` step costs 10 clocks. | Encoding and clocks: manual Table A-1. Return: 8086 family. | MEDIUM |
 | `seq/clock-int3` | `CC` costs 9 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-int-n` | `CD n` costs 10 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-das` | `2F` costs 10 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-aaa` | `37` costs 9 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-aas` | `3F` costs 9 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-aam` | `D4 0A` costs 17 clocks. | Manual Table A-1. | HIGH |
 | `seq/aam-0-entry` | `D4 00` with an interrupt table entry for vector 0 at `5000:0300`: one step enters the handler, the stack holds the flags image, CS `1000` and IP `0102`, and the step reports 25 clocks. Status flags hidden, as in `hand/aam-0`. | Entry sequence and clocks: manual Table 5-1 and p.57 for the interrupt entry; the return address and the 25-clock cost for a divide error are assumption A4. | LOW (assumption A4) |
 | `seq/clock-iret` | `CF` costs 10 clocks. | Manual Table A-1. | HIGH |
@@ -138,7 +149,7 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/trap-rep-iteration` | With TF set, `F3 AA` and CX=3 run one iteration per step; the trap follows the first iteration with stacked IP `0100` (the first byte of the prefixed instruction), CX 2, 25 clocks. Held, unverified. | The research default; no source. | LOW, held, unverified |
 | `seq/rep-es8-movsb-irq` | `F3`, eight `26` bytes and `A4` with CX=2: an IRQ raised before step 2 enters with stacked IP `0100`, the first prefix byte, after one iteration; 32 clocks. Held, unverified. | ws-test-suite `rep_es8_movsb_irq` expectation (restated; hardware basis unstated). The manual limits restorable prefixes to three, so more than three is unverified. | LOW, held, unverified |
 
-DAS follows later in Phase 22 with the same rule.
+DAS, AAA and AAS run in Phase 22; DAS shares one routine with DAA.
 
 ### Clock differences kept for replay neutrality
 

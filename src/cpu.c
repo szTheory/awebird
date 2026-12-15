@@ -293,6 +293,9 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         byte = fetch_byte(m);
         if (awb_cpu_aam(cpu, byte)) return divide_error(m);
         return 17;
+    case 0x2f: awb_cpu_das(cpu); return 10; /* DAS */
+    case 0x37: awb_cpu_ascii_adjust(cpu, false); return 9; /* AAA */
+    case 0x3f: awb_cpu_ascii_adjust(cpu, true); return 9; /* AAS */
     case 0x60: /* PUSHA saves the original SP in the stack image. */
         word = r[SP];
         for (unsigned i = AX; i <= DI; ++i) push(m, i == SP ? word : r[i]);
