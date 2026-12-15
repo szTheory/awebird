@@ -186,8 +186,7 @@ static const struct {
     {0x8f, 0x8f, 0, "POP r/m16"},
     {0x9b, 0x9b, 0, "POLL"},
     {0xc8, 0xc8, 0, "PREPARE"},
-    {0xd8, 0xdf, 0, "FPO1"},
-    {0xf7, 0xf7, 0x40, "DIVU word"}
+    {0xd8, 0xdf, 0, "FPO1"}
 };
 
 /* REP before a non-string instruction is ignored (decision D2) and the core

@@ -136,6 +136,12 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/fault-idiv-w-min-by-m1` | DX:AX=`80000000` by `FFFF` (-1): +2147483648, divide error, no undefined behavior in the host. | Same. | MEDIUM |
 | `hand/fault-idiv-w-zero` | BX=0: divide error. | Same. | MEDIUM |
 | `hand/minzero-idiv-w` | DX:AX=`80000000` by a zero word divisor does not fault: DX=`0000`, AX=`8001`. Status flags hidden (mask `0700`). No V20 case. | WSCpuTest. | LOW |
+| `hand/div-w-ffff-by-1` | `F7 F3` DIV BX on DX:AX=`0000FFFF` by 1: AX=`FFFF`, DX=`0000`; ZF set, AF PF SF cleared (`F042`). CF and OF hidden (mask `07D4`, register row `hand/div-`). | Encoding: manual Table A-1. Range and zero rules: Sacred Tech Scroll and WSCpuTest facts, checked against the V20 corpus. Flags: WSCpuTest. | MEDIUM |
+| `hand/div-w-rem` | DX:AX=`00010000` by 3: AX=`5555`, DX=`0001`, ZF clear (`F002`). | Same. | MEDIUM |
+| `hand/div-w-mem` | `F7 36 00 02` DIV word [0200], word 7 at DS:`0200`, DX:AX=`00000064`: AX=`000E`, DX=`0002` (`F002`). | Same. | MEDIUM |
+| `hand/fault-div-w-10000` | DX:AX=`00010000` by 1: quotient `10000h`, divide error, DX and AX unchanged (mask `0700`). | Range rule: Sacred Tech Scroll, V20 corpus. | MEDIUM |
+| `hand/fault-div-w-zero` | BX=0: divide error, DX:AX unchanged. | Same, and WSCpuTest. | MEDIUM |
+| `hand/fault-div-w-dx` | `F7 F2` DIV DX with DX=`0001` AX=`0000`: the divisor is DX, so `00010000h`/1 faults; the divisor is read before DX is written. | Same. | MEDIUM |
 
 ### Sequences
 
@@ -167,6 +173,8 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/clock-idiv-b-mem` | `F6 3E 00 02` IDIV byte [0200] costs 18 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-idiv-w-reg` | `F7 FB` IDIV BX costs 24 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-idiv-w-mem` | `F7 3E 00 02` IDIV word [0200] costs 25 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-div-w-reg` | `F7 F3` DIV BX costs 23 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-div-w-mem` | `F7 36 00 02` DIV word [0200] costs 24 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-iret` | `CF` costs 10 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-into-clear` | `CE` with OF clear costs 6 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-into-taken` | `CE` with OF set costs 13 clocks. | Manual Table A-1. | HIGH |
@@ -232,6 +240,16 @@ LOW to MEDIUM; a hardware source that disagrees flips each in one place
 ## Divide error entry
 
 A divide error (a zero divisor, or a quotient that does not fit) enters vector 0 like `INT 0`: flags, CS and IP are pushed, IF and TF are cleared, and the vector is read from `0000:0000`. The return address stacked is the instruction after the whole DIV or IDIV, including its operand bytes and any prefixes (`REP`, `LOCK` or a segment prefix before the DIV do not change that). Three sources agree with that rule: the V20 corpus (stacked addresses of faulting DIV and IDIV), the WonderSwan test suite (`rep_div_by_zero`, a fact restated here under the MIT notice kept in `LICENSE.ws-test-suite`) and WSCpuTest. The manual is silent. The entry costs 25 clocks (manual Table 5-1); whether the failing instruction's own clocks add to that is not stated, and 25 alone is held as an unverified default (assumption A4, MEDIUM-LOW). AX and DX are never modified by a fault.
+
+### Divide-error sequences
+
+| ID | Expected behavior | Source | Confidence |
+| --- | --- | --- | --- |
+| `seq/div-error-rep-ip` | `F3 F6 F3` (REP, DIV BL) with BL=0: REP before a non-string opcode is ignored; one step enters vector 0 and the stacked IP is `0103`, after the DIV and not at the prefix. 25 clocks. | Fact restated from the WonderSwan test suite `rep_div_by_zero` (MIT notice in `LICENSE.ws-test-suite`); REP rule: decision D2. Entry clock: assumption A4. | MEDIUM |
+| `seq/div-error-tf` | TF set before `F6 F3` with BL=0: the entry clears TF, no single-step trap follows it, and step 2 runs the handler's first instruction (a NOP, 3 clocks) as a normal step, ending at `5000:0301` with TF clear. The stacked image keeps TF (`F102`). | Same shape as `seq/trap-int-n-clears-tf` (decision D7); the entry clock is the 25-clock default. | MEDIUM-LOW |
+| `seq/div-error-iret` | A handler of one IRET at `5000:0300`: after step 2 execution is back at IP `0102` (the instruction after the DIV) with CS `1000`, SP `1000` and the original flags `0603`; IRET costs 10 clocks. The six status flags are hidden in the stacked image. | IRET: manual Table A-1. Return address: see "Divide error entry" (V20 data, two cited tests; the manual is silent). | MEDIUM |
+
+The 25-clock entry stays an unverified default (assumption A4, MEDIUM-LOW): the manual's Table 5-1 gives the entry cost and does not say whether the failing instruction's own clocks add to it.
 
 ## HLT with interrupts disabled (INT-06)
 
@@ -312,6 +330,10 @@ Hand vectors that hide bits: `hand/imul-6b-fits` and `hand/imul-6b-overflow`
 (mask `0F01`: SF, ZF, AF and PF, for which no source gives a value) and
 `hand/aam-0` (mask `0700`: the six status flags in a divide-error entry,
 register row `hand/aam-0`; `seq/aam-0-entry` hides the same bits).
+Divide vectors: `hand/div-` and `hand/idiv-` success vectors hide CF and OF only
+(mask `07D4`, the hidden multiply latch is deferred); `hand/fault-` and
+`hand/minzero-` vectors hide the six status flags (mask `0700`). The divide
+sequences hide the same bits under this note.
 
 ## Pending fixes
 

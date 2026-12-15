@@ -86,6 +86,9 @@ bool awb_cpu_aam(awb_cpu *cpu, uint8_t base);
  * touching nothing, when the divisor is zero or the quotient exceeds FFh; the
  * caller takes the divide error. CF and OF are left alone. */
 bool awb_cpu_div8(awb_cpu *cpu, uint8_t divisor);
+/* DIV word: DX:AX / divisor to AX (quotient) and DX (remainder); true, touching
+ * nothing, for a zero divisor or a quotient above FFFFh. */
+bool awb_cpu_div16(awb_cpu *cpu, uint16_t divisor);
 /* IDIV byte and word: signed, truncating toward zero. The quotient is range
  * checked in 64 bits, -128 and -32768 fault, and a fault writes nothing (true).
  * AX=8000h by zero (byte) and DX:AX=80000000h by zero (word) give the stated

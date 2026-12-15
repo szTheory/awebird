@@ -92,6 +92,19 @@ bool awb_cpu_div8(awb_cpu *cpu, uint8_t divisor)
     return false;
 }
 
+bool awb_cpu_div16(awb_cpu *cpu, uint16_t divisor)
+{
+    if (divisor == 0) return true; /* zero check first: no division by zero in C */
+    uint32_t dividend = ((uint32_t)cpu->r[DX] << 16) | cpu->r[AX];
+    uint32_t quotient = dividend / divisor;
+    if (quotient > 0xffff) return true; /* a fault writes nothing */
+    uint32_t remainder = dividend % divisor;
+    cpu->r[AX] = (uint16_t)quotient;
+    cpu->r[DX] = (uint16_t)remainder;
+    divide_flags(cpu, remainder == 0 && (quotient & 1u) != 0);
+    return false;
+}
+
 bool awb_cpu_idiv8(awb_cpu *cpu, uint8_t divisor)
 {
     int64_t dividend = (int16_t)cpu->r[AX];
