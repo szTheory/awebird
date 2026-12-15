@@ -73,7 +73,7 @@ ignored:
 | `6B` | SF, ZF, AF, PF | undefined after multiply |
 | `F6 /4 /5`, `F7 /4 /5` | SF, ZF, AF, PF | undefined after multiply |
 | `F6 /6 /7`, `F7 /6 /7` | OF, SF, ZF, AF, PF, CF | undefined after divide |
-| `D4`, `D5` | OF, AF, CF | undefined after BCD multiply and divide adjusts |
+| `D4`, `D5` | OF, AF, CF | the V20 AAM and AAD data agree with the rule the core runs; the hand vectors compare every flag, so these bits stay ignored here only because the V20 mask has not been narrowed |
 
 Rules that add bits back to the upstream mask, all compared:
 
@@ -87,9 +87,11 @@ Rules that add bits back to the upstream mask, all compared:
   and `SAR` sections).
 - OF for `/0`-`/3` of `C0 C1 D0`-`D3` at every nonzero count.
 
-The `37` and `3F` rows, the multiply and divide rows and `D4 D5` hold forms the
-core does not run yet; later phases take their vectors when the rows are
-implemented.
+The core runs every form in the table, `37`, `3F`, multiply, divide and `D4 D5`
+since Phase 22, and their V20 vectors execute. The rows are live: the test
+program fails if a row stops matching a vector. The ignored bits are the ones
+the hand vectors cover instead; the hand-vector rows are in the mask register
+in [the V30MZ vector README](../v30mz/README.md).
 
 ## Exclusions
 
@@ -133,5 +135,5 @@ B6, the value of AF after a shift count of zero, is mapped to Phase 22 and has
 no case here: AF is ignored after a shift, and count-zero `/4 /5 /7` cases are
 excluded.
 
-Cases for forms the core does not run yet are kept. The test requires each to
-report unsupported until its pending entry is removed.
+Cases for forms still on the pending list in `tests/cpu-manifest.h` are kept.
+The test requires each to report unsupported until its pending entry is removed.
