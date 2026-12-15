@@ -550,8 +550,7 @@ static bool check_prefixes(awb_machine *machine)
     bool passed = true;
     for (size_t i = 0; i < COUNT(prefix_probes); ++i) {
         uint8_t prefix = prefix_probes[i].prefix, opcode = prefix_probes[i].opcode;
-        bool pending = (prefix_probes[i].rule == PREFIX_REP_IGNORED && pending_rep_ignored) ||
-                       (prefix_probes[i].rule == PREFIX_LOCK && is_pending(prefix, SUB_NONE));
+        bool pending = prefix_probes[i].rule == PREFIX_LOCK && is_pending(prefix, SUB_NONE);
         unsigned class = prefix_probes[i].rule == PREFIX_ACCEPTED ? CLASS_ACCEPTED : CLASS_DOCUMENTED;
         const char *problem = NULL;
         for (int state = 0; state < 2 && !problem; ++state)
@@ -574,8 +573,7 @@ static void print_pending(unsigned cells)
             for (unsigned sub = 0; sub < 8; ++sub)
                 if (pending_rows[i].subs & (1u << sub)) printf(" %02X /%u", opcode, sub);
         }
-    printf("%s (%u documented cells)\n",
-           pending_rep_ignored ? ", REP before a non-string instruction" : "", cells);
+    printf(" (%u documented cells)\n", cells);
 }
 
 /* Two-way check: what the manifest says runs must run, and nothing else may. */

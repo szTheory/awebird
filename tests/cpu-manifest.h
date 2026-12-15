@@ -171,6 +171,9 @@ static const struct {
     {0xf3, 0xaa, PREFIX_RUNS, "REP STM, listed"},
     {0xf2, 0xae, PREFIX_RUNS, "REPNE CMPM, listed"},
     {0xf2, 0xaa, PREFIX_ACCEPTED, "REPNE STM, accepted by decision D2 and not listed"},
+    {0xf3, 0x6c, PREFIX_RUNS, "REP INS, listed"},
+    {0xf3, 0x6e, PREFIX_RUNS, "REP OUTS, listed"},
+    {0xf2, 0x6c, PREFIX_ACCEPTED, "REPNE INS, accepted by decision D2 and not listed"},
     {0xf0, 0x90, PREFIX_LOCK, "BUSLOCK before NOP"}
 };
 
@@ -180,16 +183,10 @@ static const struct {
     uint8_t first, last, subs;
     const char *reason;
 } pending_rows[] = {
-    {0x6d, 0x6f, 0, "block I/O"},
     {0x82, 0x82, 0, "byte immediate group alias"},
     {0x9b, 0x9b, 0, "POLL"},
     {0xd8, 0xdf, 0, "FPO1"}
 };
-
-/* REP before a non-string instruction is ignored (decision D2) and the core
- * runs it. INS and OUTS (6C-6F) stay in pending_rows until Phase 23, so a
- * REP before them still reports unsupported. */
-static const int pending_rep_ignored = 0;
 
 /* Behavior the core runs but gets wrong. Each vector named here must still
  * fail; the named phase removes its entry. B6 (AF at shift count 0) is closed

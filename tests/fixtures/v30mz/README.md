@@ -97,6 +97,15 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/ins-b` | `INSB` (`6C`) with DX `0012`, DI `0200` reads port `0012` and stores the byte at ES:DI (`30200`); DI `0201`, IP `0101`, no flag change. The flat bus answers every port read with `FF`, so the byte order of a word read cannot be told apart by these vectors. | Encoding and clocks: manual Table A-1 (INM) and WSdev. Behavior: V20 hardware corpus; expected values written by hand. | HIGH for the V20, MEDIUM for the V30MZ clock |
 | `hand/ins-b-df` | With DF set the same `INSB` stores at `30200` and DI falls to `01FF`. | Manual (direction flag); written arithmetic. | MEDIUM |
 | `hand/ins-override-ignored` | `2E 6C`: a segment override does not move the destination of `INSB`, which stays ES:DI; IP `0102`. | Manual (the destination is the DS1 segment); V20 corpus agrees. | MEDIUM |
+| `hand/ins-w`, `hand/ins-w-df` | `INSW` (`6D`) reads ports `0012` then `0013` and stores the word at ES:DI (`30200`); DI `0202` (`01FE` with DF). The flat bus answers FF, so the byte order of a word read is not separable here. | Manual Table A-1 (INM); V20 hardware corpus; written arithmetic. | HIGH for the V20, MEDIUM for the V30MZ |
+| `hand/ins-wrap` | `INSW` with DI `FFFF` stores the low byte at `3FFFF` and the high byte at `30000` (the wrap stays inside ES); DI `0001`. | Written 16-bit arithmetic. | MEDIUM |
+| `hand/ins-port-wrap` | `INSW` with DX `00FF` reads port `00FF` then `0000`: the port number is the low byte of DX and the second port wraps in 8 bits, the rule `IN AX,DX` and `OUT DX,AX` already use. An unverified default. | No source states it. | MEDIUM, unverified |
+| `hand/outs-b`, `hand/outs-w` | `OUTSB` (`6E`) writes the byte at DS:SI to port DX and `OUTSW` (`6F`) writes the low byte to DX then the high byte to DX+1; SI rises by 1 or 2. | Manual Table A-1 (OUTM); V20 hardware corpus. | HIGH for the V20, MEDIUM for the V30MZ |
+| `hand/outs-override`, `hand/outs-df` | An `ES:` override moves the OUTS source to ES:SI (the INS destination cannot be overridden); DF makes SI fall. | Manual (OUTM names a source segment spec); V20 corpus; written arithmetic. | MEDIUM |
+| `hand/rep-ins-cx0` | `F3 6C` with CX 0 does nothing and leaves IP `0102`; the empty repeat costs the same 2 clocks as the other REP string forms. | The existing REP rule; manual REP INM. | MEDIUM |
+| `seq/rep-insb`, `seq/rep-outsw` | One iteration per step: three `INSB` reads with CX falling to 0, and two `OUTSW` words written low byte then high byte to ports DX and DX+1; IP lands after the instruction. | Manual (REP INM, REP OUTM); written arithmetic. | MEDIUM |
+| `seq/rep-ins-irq`, `seq/rep-outs-irq` | An IRQ raised before step 2 of `F3 6C` or `F3 6E` with CX 3 stacks the IP of the `F3` byte (`0100`) after one iteration, CX 2; 32 clocks. The interrupted-repeat rule of the other string forms; held, unverified. | ws-test-suite expectation for the string forms, restated; no source for INS or OUTS. | LOW, held, unverified |
+| `F2` before `6C`-`6F` | Treated like `F3` (decision on REPNE, accepted and not listed; the manual lists only `REP INM` and `REP OUTM`). Probed as an accepted form. | Decision. | LOW |
 | `seq/clock-enter-0`, `-1`, `-2`, `-31` | The last step costs 8, 14, 23 and 139 clocks (8 at level 0, 14 at level 1, 15 + 4 x level above that). The clock of a masked level above 31 uses the masked level (no source states it, LOW). | Manual Table A-1 and its long-instruction remark; WSdev agrees. | MEDIUM |
 | `hand/pusha-sp` | PUSHA pushes AX CX DX BX SP BP SI DI and the fifth word is the original SP `1000`, not `0FFE`; SP ends `0FF0`. Guards the PUSH SP fix against leaking into PUSHA. | Encoding, order and stored SP: manual PUSHA description and V20 hardware corpus. | MEDIUM |
 | `hand/int3` | `CC` enters vector 3: it pushes the flag image `F603` (stored `0603`), CS and the IP after the instruction, clears IF and TF, then loads IP and CS from 0000:000C. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
@@ -237,7 +246,7 @@ DAS, AAA and AAS run in Phase 22; DAS shares one routine with DAA.
 
 DAA takes 3 clocks in the core against 10 in manual Table A-1, and the MUL and IMUL memory forms take 5 against 4. They are kept so replay timing does not move.
 
-`INS` and `OUTS` (`6C` to `6F`) under a REP prefix stay pending until Phase 23; REP before them still reports unsupported.
+`INS` takes 6 clocks and `OUTS` 7 in the core, as manual Table A-1 lists them (`INM`, `OUTM`). WSdev prints 5 for all four forms and says its 5 differs from the official datasheet; the manual figures are kept and the 5 is a documented gap, not used. `seq/clock-ins-b` and `seq/clock-outs-b` pin 6 and 7.
 
 ## Unverified defaults
 

@@ -184,6 +184,22 @@ static unsigned string_step(awb_machine *m, uint8_t opcode, uint16_t source_segm
         awb_write(m, physical(cpu->es, r[DI]), awb_in(m, (uint8_t)r[DX]));
         r[DI] = (uint16_t)(r[DI] + step);
         return 6;
+    case 0x6d: { /* INSW: ports DX then DX+1, low byte first, to ES:DI */
+        uint8_t port = (uint8_t)r[DX];
+        uint8_t low = awb_in(m, port);
+        uint8_t high = awb_in(m, (uint8_t)(port + 1));
+        write_word(m, cpu->es, r[DI], (uint16_t)(low | (high << 8)));
+        r[DI] = (uint16_t)(r[DI] + 2 * step);
+        return 6;
+    }
+    case 0x6e: /* OUTSB: DS:SI (override honored) to port DX */
+        awb_out(m, (uint8_t)r[DX], awb_read(m, physical(source_segment, r[SI])));
+        r[SI] = (uint16_t)(r[SI] + step);
+        return 7;
+    case 0x6f: /* OUTSW: DS:SI word to ports DX then DX+1, low byte first */
+        out_word(m, (uint8_t)r[DX], read_word(m, source_segment, r[SI]));
+        r[SI] = (uint16_t)(r[SI] + 2 * step);
+        return 7;
     case 0xa4: /* MOVSB */
         awb_write(m, physical(cpu->es, r[DI]), awb_read(m, physical(source_segment, r[SI])));
         r[SI] = (uint16_t)(r[SI] + step);
@@ -242,8 +258,8 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     uint16_t data_segment = select_segment(segment_override, cpu->ds);
     /* REP and REPNE before a non-string opcode are ignored (INSN-06, decision D2):
      * the opcode runs once through the normal dispatch and CX is left alone.
-     * INS and OUTS (6C-6F) are not string opcodes here until Phase 23. */
-    if (repeat && !(opcode == 0x6c || (opcode >= 0xa4 && opcode <= 0xa7) ||
+     * INS and OUTS (6C-6F) are string opcodes and repeat like the others. */
+    if (repeat && !((opcode >= 0x6c && opcode <= 0x6f) || (opcode >= 0xa4 && opcode <= 0xa7) ||
                     (opcode >= 0xaa && opcode <= 0xaf)))
         repeat = 0;
     if (repeat) {
@@ -454,7 +470,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0xa1: address = fetch_word(m); r[AX] = read_word(m, data_segment, address); return 5;
     case 0xa2: address = fetch_word(m); awb_write(m, physical(data_segment, address), reg_byte(cpu, 0)); return 3;
     case 0xa3: address = fetch_word(m); write_word(m, data_segment, address, r[AX]); return 3;
-    case 0x6c:
+    case 0x6c: case 0x6d: case 0x6e: case 0x6f:
     case 0xa4: case 0xa5: case 0xa6: case 0xa7: case 0xaa: case 0xab:
     case 0xac: case 0xad: case 0xae: case 0xaf:
         return string_step(m, opcode, data_segment);
