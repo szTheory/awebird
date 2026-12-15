@@ -113,8 +113,23 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/win-sti-mov-ax-ss` | `MOV AX,SS` reads the register and opens no window (stacked IP `0103`). | Manual 5.3 (the list names loads, not reads). | MEDIUM |
 | `seq/win-sti-pop-ds`, `seq/win-sti-mov-ds`, `seq/win-sti-pop-es`, `seq/win-sti-mov-es` | Loads of DS and ES do not delay an IRQ (D6): the IRQ is taken right after them. | Decision D6. The manual's lead sentence says "segment register" while its list and WSdev name SS only, and STSWS disagrees. | LOW |
 | `seq/win-iret-if-already-1` | `IRET` with IF already 1 and a popped IF of 1 opens no window: the IRQ raised before step 2 stacks `0110`. | Decision D6 (the manual speaks of IF changing). | LOW |
+| `seq/trap-rep-iteration` | With TF set, `F3 AA` and CX=3 run one iteration per step; the trap follows the first iteration with stacked IP `0100` (the first byte of the prefixed instruction), CX 2, 25 clocks. Held, unverified. | The research default; no source. | LOW, held, unverified |
+| `seq/rep-es8-movsb-irq` | `F3`, eight `26` bytes and `A4` with CX=2: an IRQ raised before step 2 enters with stacked IP `0100`, the first prefix byte, after one iteration; 32 clocks. Held, unverified. | ws-test-suite `rep_es8_movsb_irq` expectation (restated; hardware basis unstated). The manual limits restorable prefixes to three, so more than three is unverified. | LOW, held, unverified |
 
 `INS` and `OUTS` (`6C` to `6F`) under a REP prefix stay pending until Phase 23; REP before them still reports unsupported.
+
+## Unverified defaults
+
+Four behaviors are held by the core and by the sequences named below, and none has
+a source that settles it. Each is LOW confidence, "held, unverified"; none is
+described as verified anywhere in the repository.
+
+| Item | Default held | Held by | Source status | Confidence |
+| --- | --- | --- | --- | --- |
+| TF with a REP string | One iteration runs per step, the trap follows each iteration and stacks the IP of the first byte of the prefixed instruction. | `seq/trap-rep-iteration` | None. | LOW |
+| A trap after `POP SS` or `MOV SS` | The trap is dropped, not deferred: the instruction after the load is trapped, nothing is stacked for the load itself. WSdev says "delayed". The two differ only when the next instruction clears TF, and by decision no vector separates them. | `seq/trap-pop-ss-no-trap`, `seq/trap-mov-ss-no-trap` pin only what both readings share. | WSdev wording against the manual's suppression. | LOW |
+| More than three redundant prefixes on an interrupted REP | An interrupted `REP` with eight `ES` prefixes stacks the IP of the first prefix byte. The manual limits restorable prefixes to three. | `seq/rep-es8-movsb-irq` | ws-test-suite expectation, hardware basis unstated. | LOW |
+| Loads of DS and ES, and an `IRET` with IF already set | They open no IRQ window (D6). The manual's lead sentence says "segment register" while its list and WSdev name SS only; STSWS disagrees. | `seq/win-sti-pop-ds`, `seq/win-sti-mov-ds`, `seq/win-sti-pop-es`, `seq/win-sti-mov-es`, `seq/win-iret-if-already-1` | Conflicting. | LOW |
 
 ## HLT with interrupts disabled (INT-06)
 
