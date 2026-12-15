@@ -13,6 +13,10 @@
  *                                 ignores the trap inhibit after an SS load
  *   AWB_MUTANT_PREFIX_CLOSES_WINDOW  an IRQ is taken between a prefix byte and its
  *                                 instruction when the previous one opened the window
+ *   AWB_MUTANT_TF_AFTER           TF is sampled after the instruction, so an
+ *                                 instruction that sets TF is trapped at once
+ *   AWB_MUTANT_REP_RESTART_SKIPS  a repeated string instruction restarts one byte
+ *                                 past its first prefix instead of at it
  *   AWB_MUTANT_TRAP_FIRST         a pending trap is taken ahead of an acceptable IRQ
  *   AWB_MUTANT_HLT_WAKE           an IRQ line wakes HLT even with IF clear
  *   AWB_MUTANT_POPF_WHOLE         POPF stores the whole popped word
@@ -64,13 +68,14 @@ unsigned awb_cpu_step(awb_machine *machine)
     bool executes = !irq_acceptable && !cpu->trap_pending && !cpu->halted;
     bool tf_before = (cpu->flags & FLAG_TF) != 0;
     uint16_t sp_before = cpu->r[SP];
+    uint16_t ip_before = cpu->ip;
     uint16_t popped = 0;
 #if defined(AWB_MUTANT_POPF_WHOLE)
     popped = read_word(machine, cpu->ss, cpu->r[SP]);
 #elif defined(AWB_MUTANT_IRET_WHOLE)
     popped = read_word(machine, cpu->ss, (uint16_t)(cpu->r[SP] + 4));
 #endif
-    (void)executes; (void)tf_before; (void)sp_before; (void)popped;
+    (void)executes; (void)tf_before; (void)sp_before; (void)ip_before; (void)popped;
 
     unsigned clocks = awb_cpu_step_real(machine);
 
@@ -86,6 +91,13 @@ unsigned awb_cpu_step(awb_machine *machine)
 #ifdef AWB_MUTANT_TRAP_AFTER
     if (executes && opcode == AWB_MUTANT_TRAP_AFTER && tf_before && (cpu->flags & FLAG_TF))
         cpu->trap_pending = true;
+#endif
+#ifdef AWB_MUTANT_TF_AFTER
+    if (executes && !tf_before && (cpu->flags & FLAG_TF)) cpu->trap_pending = true;
+#endif
+#ifdef AWB_MUTANT_REP_RESTART_SKIPS
+    if (executes && (opcode == 0xf2 || opcode == 0xf3) && cpu->ip == ip_before)
+        cpu->ip = (uint16_t)(ip_before + 1);
 #endif
 #ifdef AWB_MUTANT_POPF_WHOLE
     if (executes && opcode == 0x9d && cpu->r[SP] == (uint16_t)(sp_before + 2)) cpu->flags = popped;
