@@ -428,6 +428,7 @@ Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `
 | `cpu_drop_d8_df_rejected` | D8 to DF are not implemented | `AWB_MUTANT_DROP_LO=0xd8` with `AWB_MUTANT_DROP_HI=0xdf` | `opcode D[8-9A-F][^:]*: (documented|accepted) form reports unsupported` |
 | `cpu_nop_d8_df_rejected` | D8 to DF do nothing and consume no ModRM byte | `AWB_MUTANT_NOP_LO=0xd8` with `AWB_MUTANT_NOP_HI=0xdf` (IP advances by two, the opcode and ModRM bytes) | `hand/fpo1-` |
 | `cpu_fpo1_modrm_only_rejected` | A D8 to DF memory form with a displacement consumes only its ModRM byte: the behavior mutant of the displacement rule | `AWB_MUTANT_FPO1_MODRM_ONLY` (after the step, for mod 1, mod 2 or mod 0 with rm 6, IP is set to the start plus prefixes plus two) | `hand/fpo1-` |
+| `cpu_nop_d6_rejected` | The unsupported first byte D6 runs as a one-byte no-op: an expected-unsupported form that executes | `AWB_MUTANT_NOP=0xd6` | `opcode D6[^:]*: unsupported form executes` |
 | `cpu_enter_level_mask4_rejected` | ENTER masks its level to four bits | `AWB_MUTANT_FN_ENTER_LEVEL_MASK4` | `hand/enter-31:` |
 | `cpu_enter_level_unmasked_rejected` | ENTER does not mask its level | `AWB_MUTANT_FN_ENTER_LEVEL_UNMASKED` | `hand/enter-32:` |
 | `cpu_bound_unsigned_rejected` | BOUND compares the value and the bounds as unsigned numbers | `AWB_MUTANT_FN_BOUND_UNSIGNED` | `hand/bound-negative-in:` |
@@ -460,11 +461,11 @@ sequences hide the same bits under this note.
 
 ## Pending fixes
 
-No fix is pending. `tests/cpu-manifest.h` keeps the generic list so that a case
-that fails for a known reason can be named there again, and the CPU test fails
-when a named case starts passing. B4, PUSH SP storing SP from before the
-decrement, was closed in Phase 23: PUSH SP now stores SP-2 in both encodings
-and its cases run as ordinary vectors.
+No fix is pending. The CPU test keeps no list of cases that fail for a known
+reason: every vector must pass, and a known bug is recorded here and fixed or
+accepted by decision. B4, PUSH SP storing SP from before the decrement, was
+closed in Phase 23: PUSH SP now stores SP-2 in both encodings and its cases run
+as ordinary vectors.
 
 B5, B7 and B8 are fixed. B6, the value of AF after a shift count of zero, is closed by
 the count-zero rule held as an unverified default (see "Unverified defaults, Phase 22").

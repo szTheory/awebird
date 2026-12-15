@@ -207,6 +207,7 @@ if(BUILD_TESTING)
     "opcode D[8-9A-F][^:]*: (documented|accepted) form reports unsupported")
   awb_cpu_mutant(nop_d8_df "AWB_MUTANT_NOP_LO=0xd8;AWB_MUTANT_NOP_HI=0xdf" "hand/fpo1-")
   awb_cpu_mutant(fpo1_modrm_only AWB_MUTANT_FPO1_MODRM_ONLY "hand/fpo1-")
+  awb_cpu_mutant(nop_d6 AWB_MUTANT_NOP=0xd6 "opcode D6[^:]*: unsupported form executes")
 
   # Function-level mutants: the shim wraps one function of src/cpu_arith.c.
   function(awb_cpu_fn_mutant name definition pattern)
