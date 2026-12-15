@@ -31,13 +31,16 @@ GLYPHS = {
     "U": (17, 17, 17, 17, 17, 17, 14),
     "W": (17, 17, 17, 21, 21, 27, 17),
     "X": (17, 17, 10, 4, 10, 17, 17),
+    "R": (30, 17, 17, 30, 20, 18, 17),
+    "E": (31, 16, 16, 30, 16, 16, 31),
+    "K": (17, 18, 20, 24, 20, 18, 17),
 }
 GLYPH_TILES = {letter: index for index, letter in enumerate(GLYPHS, 1)}
 SCREEN_MAP = 0x0800
 LABEL_COLUMN, STATUS_COLUMN = 2, 16
 REVERSED = 1 << 9  # Palette 1.
 # Screen order is fixed. Both hosts read row i at tile row 1 + i.
-ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n")
+ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock")
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
 
@@ -84,6 +87,11 @@ class Row(Program):
     def require_dx(self, value):
         value = self.expected(value, 0xFFFF)
         self.emit(0x81, 0xFA, value & 0xFF, value >> 8)  # cmp dx, value
+        self.fail_if(JNZ)
+
+    def require_cx(self, value):
+        value = self.expected(value, 0xFFFF)
+        self.emit(0x81, 0xF9, value & 0xFF, value >> 8)  # cmp cx, value
         self.fail_if(JNZ)
 
     def jump_forward(self, opcode):
@@ -206,6 +214,36 @@ def check_int_n(p):
     require_entry(p, p.offset)  # the stacked IP follows the immediate byte
 
 
+def check_into(p):
+    p.store(4 * 4, p.handler)  # vector 4: handler offset, then its segment
+    p.store(4 * 4 + 2, PROGRAM_SEGMENT)
+    p.store(HANDLER_COUNT, 0)
+    p.emit(0x31, 0xC0, 0xCE)  # xor ax, ax clears OF; into does nothing
+    p.word(0xA1, HANDLER_COUNT)
+    p.require_ax(0)
+    p.emit(0xB0, 0x7F, 0x04, 0x01, 0xCE)  # mov al, 7f; add al, 1 sets OF; into enters vector 4
+    require_entry(p, p.offset)
+
+
+def check_rep(p):
+    p.word(0xB9, 5)  # mov cx, 5
+    p.emit(0xF3, 0xB0, 0x12)  # rep mov al, 12h: the prefix is ignored
+    p.require_al(0x12)
+    p.require_cx(5)
+    p.emit(0xF2, 0xB0, 0x34)  # repne mov al, 34h
+    p.require_al(0x34)
+    p.require_cx(5)
+
+
+def check_lock(p):
+    p.store(0x0520, 0x1111)
+    p.ax(0x2222)
+    p.emit(0xF0, 0x87, 0x06, 0x20, 0x05)  # lock xchg [0520h], ax
+    p.require_ax(0x1111)
+    p.word(0xA1, 0x0520)
+    p.require_ax(0x2222)
+
+
 def check_pushf(p):
     p.emit(0x31, 0xC0, 0xF9)  # xor ax, ax; stc: CF, PF and ZF set, IF TF DF OF clear
     p.emit(0x9C, 0x58)  # pushf; pop ax
@@ -225,6 +263,7 @@ CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
     "int3": check_int3, "pushf": check_pushf, "popf": check_popf, "int-n": check_int_n,
+    "into": check_into, "rep": check_rep, "lock": check_lock,
 }
 
 

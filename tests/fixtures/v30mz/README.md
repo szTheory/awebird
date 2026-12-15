@@ -58,6 +58,10 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/push-sp` | PUSH SP stores the value SP has after the decrement. | Encoding: manual. Stored value: WSCpuTest. | MEDIUM |
 | `hand/int3` | `CC` enters vector 3: it pushes the flag image `F603` (stored `0603`), CS and the IP after the instruction, clears IF and TF, then loads IP and CS from 0000:000C. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
 | `hand/int-n` | `CD 21` enters vector `21h`: it pushes the flag image `F603` (stored `0603`), CS and the IP after the immediate byte (`0102`, not `0101`), clears IF and TF, then loads IP and CS from 0000:0084. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
+| `hand/into-clear` | `CE` with OF clear does nothing: IP is `0101`, SP and flags are unchanged and nothing is written. | Encoding and clocks: manual Table A-1. Condition: 8086 family. | MEDIUM |
+| `hand/into-taken` | `CE` with OF set (stored `0A02`) enters vector 4 at 0000:0010 = 5000:0200 and pushes the image `FA02`, CS `1000` and IP `0101`; IF and TF clear. | Encoding and clocks: manual Table A-1. Sequence and image: manual p.57 and Figure 3-1. | MEDIUM for the order, HIGH for the image |
+| `hand/rep-mov-imm`, `hand/repne-mov-imm` | `F3 B0 12` and `F2 B0 34` set AL, leave CX at 5 and end at `0103`: the repeat prefix is ignored before a non-string instruction. | Decision D2. STSWS and the ws-test-suite `REP DIV` case. | MEDIUM |
+| `hand/lock-xchg` | `F0 87 06 20 05` still exchanges AX (`2222`) with the word `1111` at DS:0520. | Encoding: manual Table A-1. No V30MZ source for the effect beyond the manual's BUSLOCK entry. | LOW |
 | `hand/pushf` | PUSHF pushes `F003` as bytes `03 F0` for a stored word `0003`: bits 15-12 and bit 1 come from the image, whatever the stored word holds. | Encoding and clocks: manual Table A-1. Image: manual Figure 3-1. | HIGH for the image |
 | `hand/popf` | POPF of `0CD5` stores CF, PF, AF, ZF, SF, DF and OF and leaves SP two higher. The fixed bits are not taken from the word. | Encoding and clocks: manual Table A-1. Writable mask `0FD5`: manual Figure 3-1. | HIGH for the image, MEDIUM for the filter |
 
@@ -79,6 +83,14 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/clock-int3` | `CC` costs 9 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-int-n` | `CD n` costs 10 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-iret` | `CF` costs 10 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-into-clear` | `CE` with OF clear costs 6 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-into-taken` | `CE` with OF set costs 13 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-lock-nop` | `F0 90` costs 1 + 3 = 4 clocks: LOCK is one clock, NOP three. | Manual Table A-1. | HIGH for each part |
+| `seq/clock-rep-mov-imm` | `F3 B0 12` costs 1 clock, the Table A-1 figure for MOV r8,imm8 (B0-BF). REP adds none, the project's replay-neutral choice; the figure is the manual's, not the core's. | Manual Table A-1 (Phase 20 research, row B0-BF). | MEDIUM |
+| `seq/clock-pushf` | `9C` costs 2 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-popf` | `9D` costs 3 clocks. | Manual Table A-1. | HIGH |
+
+`INS` and `OUTS` (`6C` to `6F`) under a REP prefix stay pending until Phase 23; REP before them still reports unsupported.
 
 ## HLT with interrupts disabled (INT-06)
 

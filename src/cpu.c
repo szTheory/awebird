@@ -320,9 +320,12 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     awb_cpu *cpu = &m->cpu;
     uint16_t *r = cpu->r;
     uint16_t data_segment = select_segment(segment_override, cpu->ds);
+    /* REP and REPNE before a non-string opcode are ignored (INSN-06, decision D2):
+     * the opcode runs once through the normal dispatch and CX is left alone.
+     * INS and OUTS (6C-6F) are not string opcodes here until Phase 23. */
+    if (repeat && !((opcode >= 0xa4 && opcode <= 0xa7) || (opcode >= 0xaa && opcode <= 0xaf)))
+        repeat = 0;
     if (repeat) {
-        if (!((opcode >= 0xa4 && opcode <= 0xa7) || (opcode >= 0xaa && opcode <= 0xaf)))
-            return 0;
         if (!r[CX]) return 2;
         unsigned cycles = string_step(m, opcode, data_segment);
         bool compare = opcode == 0xa6 || opcode == 0xa7 || opcode == 0xae || opcode == 0xaf;
@@ -559,6 +562,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         byte = fetch_byte(m);
         awb_cpu_enter_vector(m, byte);
         return 10;
+    case 0xce: /* INTO */
+        if (!(cpu->flags & FLAG_OF)) return 6;
+        awb_cpu_enter_vector(m, 4);
+        return 13;
     case 0xcf:
         cpu->ip = pop(m);
         cpu->cs = pop(m);
@@ -730,6 +737,7 @@ unsigned awb_cpu_step(awb_machine *m)
         case 0x2e: segment_override = cpu->cs; break;
         case 0x36: segment_override = cpu->ss; break;
         case 0x3e: segment_override = cpu->ds; break;
+        case 0xf0: break; /* LOCK: one clock and no other effect; prefix and instruction are one step */
         case 0xf2: case 0xf3: repeat = opcode; continue;
         default: {
             unsigned cycles = execute_instruction(m, opcode, ip, segment_override, repeat);
