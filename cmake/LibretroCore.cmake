@@ -21,13 +21,16 @@ else()
   endif()
 endif()
 get_filename_component(libretro_include "${libretro_header}" DIRECTORY)
-set_target_properties(awebird PROPERTIES POSITION_INDEPENDENT_CODE ON)
-add_library(awebird_libretro SHARED libretro/core.c libretro/backing.c libretro/sha256.c)
-set_target_properties(awebird_libretro PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
-target_compile_definitions(awebird_libretro PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
-target_include_directories(awebird_libretro PRIVATE "${libretro_include}")
-target_link_libraries(awebird_libretro PRIVATE awebird)
-awb_warnings(awebird_libretro)
+function(awb_libretro_core target machine)
+  set_target_properties(${machine} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  add_library(${target} SHARED libretro/core.c libretro/backing.c libretro/sha256.c)
+  set_target_properties(${target} PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
+  target_compile_definitions(${target} PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
+  target_include_directories(${target} PRIVATE "${libretro_include}")
+  target_link_libraries(${target} PRIVATE ${machine})
+  awb_warnings(${target})
+endfunction()
+awb_libretro_core(awebird_libretro awebird)
 if(BUILD_TESTING)
   set(AWB_CHIPS1_FIXTURE "" CACHE FILEPATH "Path to the pinned Chips1 Arrow Test fixture")
   add_test(NAME libretro_abi COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-abi.py"
@@ -71,5 +74,22 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:awebird_libretro>" ${replay_inputs} --set open
         --chips1 "${AWB_CHIPS1_FIXTURE}" --wondersnake "${AWB_WONDERSNAKE_FIXTURE}")
     endif()
+
+    # The comparison must fail for an altered build, a skipped script and altered digests.
+    awb_libretro_core(awebird_libretro_wrong_line awebird_wrong_line)
+    function(awb_replay_rejects name core pattern)
+      add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}" "-DPATTERN=${pattern}"
+        -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+        "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-replay.py"
+        "$<TARGET_FILE:${core}>" ${replay_inputs} --set generated ${ARGN})
+    endfunction()
+    awb_replay_rejects(replay_rejects_mutant awebird_libretro_wrong_line
+      "replay mismatch: diag-landscape-direct: video differs")
+    awb_replay_rejects(replay_rejects_missing awebird_libretro
+      "replay missing: menu did not run" --drop menu)
+    awb_replay_rejects(replay_rejects_audio awebird_libretro
+      "replay mismatch: diag-landscape-direct: audio differs" --perturb audio)
+    awb_replay_rejects(replay_rejects_save awebird_libretro
+      "replay mismatch: sram-write: save bytes differ" --perturb save)
   endif()
 endif()

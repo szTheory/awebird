@@ -224,6 +224,17 @@ def check(args, firmware_digests, baseline, required, results):
     return 0
 
 
+def perturb(required, stream):
+    """Alters one expected value in the loaded copy; the file is not written."""
+    name = {"audio": "diag-landscape-direct", "save": "sram-write"}[stream]
+    entry = next((entry for entry in required if entry["name"] == name), None)
+    require(entry is not None, f"--perturb {stream} needs {name} in the selected set")
+    if stream == "audio":
+        entry["audio"][0][1] = "0" * 16
+    else:
+        entry["save_sha256"] = "0" * 64
+
+
 def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("core", type=Path)
@@ -237,9 +248,15 @@ def parse_arguments():
     mode.add_argument("--capture", type=Path, metavar="OUT")
     mode.add_argument("--baseline", type=Path, metavar="FILE")
     parser.add_argument("--commit", help="source commit of the captured core")
+    parser.add_argument("--drop", metavar="NAME", choices=[entry["name"] for entry in SCRIPTS],
+                        help="self-test: do not run this script but still require it")
+    parser.add_argument("--perturb", choices=("audio", "save"),
+                        help="self-test: alter one expected digest")
     args = parser.parse_args()
     if bool(args.capture) != bool(args.commit):
         parser.error("--capture and --commit go together")
+    if args.capture and (args.drop or args.perturb):
+        parser.error("--drop and --perturb need --baseline")
     if args.capture and args.set != "all":
         parser.error("--capture records every script; --set must be all")
     return args
@@ -256,7 +273,9 @@ def main():
     else:
         baseline = json.loads(args.baseline.read_text())
         required = [entry for entry in baseline["scripts"] if args.set in ("all", entry["set"])]
-        names = {entry["name"] for entry in required}
+        if args.perturb:
+            perturb(required, args.perturb)
+        names = {entry["name"] for entry in required} - {args.drop}
         selected = [definition for definition in SCRIPTS if definition["name"] in names]
     with tempfile.TemporaryDirectory(prefix="awebird-replay-") as folder:
         results = run_all(args, firmware, selected, Path(folder))
