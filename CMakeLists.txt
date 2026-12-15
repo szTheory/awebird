@@ -79,7 +79,7 @@ if(BUILD_TESTING)
   target_include_directories(awebird-cpu-arith-real PRIVATE include src)
   target_compile_definitions(awebird-cpu-arith-real PRIVATE
     awb_cpu_idiv8=awb_cpu_idiv8_real awb_cpu_idiv16=awb_cpu_idiv16_real
-    awb_cpu_bound_fault=awb_cpu_bound_fault_real)
+    awb_cpu_bound_fault=awb_cpu_bound_fault_real awb_cpu_enter_level=awb_cpu_enter_level_real)
   awb_warnings(awebird-cpu-arith-real)
   add_library(awebird-cpu-wrapped OBJECT src/cpu.c src/cpu_trap.c)
   target_include_directories(awebird-cpu-wrapped PRIVATE include src)
@@ -184,6 +184,12 @@ if(BUILD_TESTING)
   awb_cpu_mutant(shift_of_count1_only AWB_MUTANT_SHIFT_OF_COUNT1_ONLY "hand/shl-cl2-of: ")
   awb_cpu_mutant(mulu_zf_fixed AWB_MUTANT_MULU_ZF_FIXED "hand/mulu-ff-sphinx: ")
   awb_cpu_mutant(push_sp_old AWB_MUTANT_PUSH_SP_OLD "hand/push-sp(-ff|-wrap)?: ")
+  awb_cpu_mutant(pop_sp_inc_wins AWB_MUTANT_POP_SP_INC_WINS "hand/pop-sp-8f: ")
+  awb_cpu_mutant(drop_8f_0 "AWB_MUTANT_DROP_SUB=0x8f;AWB_MUTANT_SUB=0"
+    "opcode 8F /0 (reg|mem): documented form reports unsupported")
+  awb_cpu_mutant(nop_8f_0 "AWB_MUTANT_NOP_SUB=0x8f;AWB_MUTANT_SUB=0" "hand/pop-rm-bp-disp: ")
+  awb_cpu_mutant(drop_c8 AWB_MUTANT_DROP=0xc8 "opcode C8[^:]*: documented form reports unsupported")
+  awb_cpu_mutant(nop_c8 AWB_MUTANT_NOP=0xc8 "hand/enter-0: ")
 
   # Function-level mutants: the shim wraps one function of src/cpu_arith.c.
   function(awb_cpu_fn_mutant name definition pattern)
@@ -200,6 +206,8 @@ if(BUILD_TESTING)
   awb_cpu_fn_mutant(bound_equal_out AWB_MUTANT_FN_BOUND_EQUAL_OUT "hand/bound-lower-eq: ")
   awb_cpu_fn_mutant(idiv_b_m128_ok AWB_MUTANT_FN_IDIV_B_M128_OK "hand/fault-idiv-b-m128: ")
   awb_cpu_fn_mutant(idiv_w_m32768_ok AWB_MUTANT_FN_IDIV_W_M32768_OK "hand/fault-idiv-w-m32768: ")
+  awb_cpu_fn_mutant(enter_level_mask4 AWB_MUTANT_FN_ENTER_LEVEL_MASK4 "hand/enter-31: ")
+  awb_cpu_fn_mutant(enter_level_unmasked AWB_MUTANT_FN_ENTER_LEVEL_UNMASKED "hand/enter-32: ")
 
   # expect-failure refuses arguments that a CMake list would split or drop.
   foreach(bad empty semicolon)

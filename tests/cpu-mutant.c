@@ -37,24 +37,41 @@
  *   AWB_MUTANT_MULU_ZF_FIXED      MUL (F6 /4, F7 /4) leaves ZF clear on both models
  *   AWB_MUTANT_PUSH_SP_OLD        PUSH SP (54, or FF /6 with mod 3 and rm 4) rewrites the pushed
  *                                 word to the SP from before the step
+ *   AWB_MUTANT_POP_SP_INC_WINS    POP SP (8F /0 with mod 3 and rm 4) ends with the incremented SP
+ *                                 (the SP from before the step plus 2) instead of the popped word
  * Function-level mutants replace one function of src/cpu_arith.c (built under a _real
  * name in a private object library) with a wrapper defined below:
  *   AWB_MUTANT_FN_BOUND_UNSIGNED  BOUND compares value and bounds as unsigned numbers
  *   AWB_MUTANT_FN_BOUND_EQUAL_OUT BOUND reports a fault on equality with a bound
  *   AWB_MUTANT_FN_IDIV_B_M128_OK  IDIV byte accepts the quotient -128
- *   AWB_MUTANT_FN_IDIV_W_M32768_OK IDIV word accepts the quotient -32768 */
+ *   AWB_MUTANT_FN_IDIV_W_M32768_OK IDIV word accepts the quotient -32768
+ *   AWB_MUTANT_FN_ENTER_LEVEL_MASK4     ENTER masks its level to four bits
+ *   AWB_MUTANT_FN_ENTER_LEVEL_UNMASKED  ENTER uses its level operand unmasked */
 
 #include "cpu_internal.h"
 
 unsigned awb_cpu_step_real(awb_machine *machine);
 
 #if defined(AWB_MUTANT_FN_BOUND_UNSIGNED) || defined(AWB_MUTANT_FN_BOUND_EQUAL_OUT) || \
-    defined(AWB_MUTANT_FN_IDIV_B_M128_OK) || defined(AWB_MUTANT_FN_IDIV_W_M32768_OK)
-/* The three wrapped functions, each defined under its original name; all but the
+    defined(AWB_MUTANT_FN_IDIV_B_M128_OK) || defined(AWB_MUTANT_FN_IDIV_W_M32768_OK) || \
+    defined(AWB_MUTANT_FN_ENTER_LEVEL_MASK4) || defined(AWB_MUTANT_FN_ENTER_LEVEL_UNMASKED)
+/* The four wrapped functions, each defined under its original name; all but the
  * mutated one pass straight through to the renamed real function. */
 bool awb_cpu_bound_fault_real(int16_t value, int16_t lower, int16_t upper);
 bool awb_cpu_idiv8_real(awb_cpu *cpu, uint8_t divisor);
 bool awb_cpu_idiv16_real(awb_cpu *cpu, uint16_t divisor);
+unsigned awb_cpu_enter_level_real(uint8_t operand);
+
+unsigned awb_cpu_enter_level(uint8_t operand)
+{
+#if defined(AWB_MUTANT_FN_ENTER_LEVEL_MASK4)
+    return operand & 15u;
+#elif defined(AWB_MUTANT_FN_ENTER_LEVEL_UNMASKED)
+    return operand;
+#else
+    return awb_cpu_enter_level_real(operand);
+#endif
+}
 
 bool awb_cpu_bound_fault(int16_t value, int16_t lower, int16_t upper)
 {
@@ -228,6 +245,10 @@ unsigned awb_cpu_step(awb_machine *machine)
     if (executes && (group_opcode == 0x54 || (group_opcode == 0xff && group_sub == 6 &&
                                               (group_modrm & 0xc7) == 0xc4)))
         write_word(machine, cpu->ss, cpu->r[SP], sp_before);
+#endif
+#ifdef AWB_MUTANT_POP_SP_INC_WINS
+    if (executes && group_opcode == 0x8f && group_sub == 0 && (group_modrm & 0xc7) == 0xc4)
+        cpu->r[SP] = (uint16_t)(sp_before + 2);
 #endif
     return clocks;
 }
