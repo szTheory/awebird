@@ -56,3 +56,14 @@ Port events include first and last values and access clocks, including writes
 to bank and EEPROM registers. Bank-window counts cover guest CPU accesses
 outside the firmware overlay. Interrupt events count accepted hardware
 interrupts by source and single-step traps.
+
+### UART polling regression
+
+A generated cartridge can reproduce a boot stall when the core returns a
+stored UART control byte on a status read.
+An enabled, idle transmitter reports transmit-ready in bit 2 of the
+UART status register. A generated test can enable the UART, wait for that
+bit, and write a marker to the transmit data port. An isolated diagnostic
+probe that exposed the ready bit let the generated test reach its marker.
+Actual transmit timing and interrupt behavior require separate coverage.
+[WonderSwan UART register documentation](https://ws.nesdev.org/wiki/UART)
