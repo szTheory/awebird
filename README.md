@@ -108,6 +108,29 @@ Set `AWB_WONDERSNAKE_FIXTURE` to the
 to replay the reference turn, straight path and idle title through that
 same installed consumer. Run `ctest --test-dir build-native -R '^native_color_relocated$' --output-on-failure`.
 
+### Restore Color cartridge SRAM
+
+Saving is opt-in. Create `AWB_LF_COLOR_SRAM_PROFILE` with `lf_create` and call
+the same typed loader with separate cartridge and 8 KiB SPHINX firmware spans.
+The configuration is `awebird-color-sram-cartridge` and video is
+`LF_VIDEO_RGB24`. The profile accepts battery-free and 8 KiB SRAM cartridges
+and refuses other save types. A battery-free cartridge exposes no persistent
+span. `AWB_LF_COLOR_PROFILE` stays battery-free.
+
+Use `lf_copy_media` to export the save, which is exactly 8192 bytes of
+`AWB_LF_CARTRIDGE_SRAM`. On a fresh launch, load the same cartridge and
+firmware, then call `lf_import_media` with those bytes before the first
+positive advance. The host owns the save file and should associate it with the
+cartridge, profile and configuration. AweBird ships no save-file format for
+this profile.
+
+Configure with `AWB_METIS_COLOR_FIRMWARE` and run
+`ctest --test-dir build-native -R '^native_color_relocated$' --output-on-failure`.
+The SRAM check needs only that firmware and a generated cartridge. On macOS
+and Linux it links a consumer against the relocated package and restores a
+guest-written save in a fresh process. These checks do not qualify Steam Deck,
+WonderSwan hardware or retail cartridges.
+
 ## Boot open firmware and test SRAM
 
 [Metis IPL](https://github.com/asiekierka/metis-ipl) is a CC0 replacement
