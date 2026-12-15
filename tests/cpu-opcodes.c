@@ -419,37 +419,6 @@ static bool expect(awb_machine *machine, const cpu_vector *vector, const char *w
     return false;
 }
 
-enum { SELF_TESTS = 20 };
-
-static int self_test(awb_machine *machine)
-{
-    unsigned passed = 0;
-    passed += expect(machine, &flags_word_same, NULL);
-    passed += expect(machine, &flags_word_differs, "flags word at 20000");
-    step_cap = 4;
-    passed += expect(machine, &over_step_cap, "step cap reached");
-    step_cap = DEFAULT_STEP_CAP;
-    passed += expect(machine, &over_log, "log overflow");
-    passed += expect(machine, &out_al_ok, NULL);
-    passed += expect(machine, &out_wrong_port, "port number");
-    passed += expect(machine, &out_wrong_value, "port value");
-    passed += expect(machine, &out_wrong_direction, "port direction");
-    passed += expect(machine, &out_ax_ok, NULL);
-    passed += expect(machine, &out_ax_order, "port number");
-    passed += expect(machine, &halts, NULL);
-    passed += expect(machine, &halt_unexpected, "halted expected 0000, got 0001");
-    passed += expect(machine, &stray_write, "byte 20000");
-    passed += expect_sequence(machine, &seq_ok, NULL);
-    passed += expect_sequence(machine, &seq_wrong_byte, "byte 40FFA");
-    passed += expect_sequence(machine, &seq_wrong_clocks, "clocks expected 31, got 32");
-    passed += expect_sequence(machine, &seq_unsupported, "unsupported instruction at step 2");
-    passed += expect_sequence(machine, &seq_lines_unset, "SP expected 0FFA, got 1000");
-    passed += expect_sequence(machine, &seq_irq_never_raised, "from_step is 0");
-    passed += expect_sequence(machine, &seq_wrong_raw, "raw flags expected 0202, got 0002");
-    printf("cpu_opcodes_selftest: %u of %u\n", passed, SELF_TESTS);
-    return passed == SELF_TESTS ? EXIT_SUCCESS : EXIT_FAILURE;
-}
-
 #define COUNT(table) (sizeof(table) / sizeof((table)[0]))
 
 /* Hand vectors first, so their failures are not lost behind the report cap. */
@@ -838,6 +807,218 @@ static bool run_sequences(awb_machine *machine)
     return count && passed == count;
 }
 
+/* The mask register (tests/cpu-manifest.h). The first problem found is kept in
+ * register_problem so the self-tests can check what was reported. */
+static char register_problem[200];
+static bool register_quiet;
+
+static void flag_names(uint16_t bits, char *out, size_t size)
+{
+    static const struct { uint16_t bit; const char *name; } names[] = {
+        {0x0001, "CF"}, {0x0004, "PF"}, {0x0010, "AF"}, {0x0040, "ZF"}, {0x0080, "SF"},
+        {0x0100, "TF"}, {0x0200, "IF"}, {0x0400, "DF"}, {0x0800, "OF"}
+    };
+    size_t used = 0;
+    out[0] = '\0';
+    for (size_t i = 0; i < COUNT(names); ++i)
+        if ((bits & names[i].bit) && used + 4 < size)
+            used += (size_t)snprintf(out + used, size - used, "%s%s", used ? " " : "", names[i].name);
+    if (!used) snprintf(out, size, "none");
+}
+
+static bool is_hand_row(const mask_row *row)
+{
+    return !strncmp(row->source, "hand/", 5);
+}
+
+/* A corpus id is two hex digits, an optional ".N" sub-opcode, then "/IDX". */
+static bool parse_stem(const char *id, unsigned *opcode, unsigned *sub)
+{
+    char *end;
+    char digits[3] = {id[0], id[1] ? id[1] : '\0', '\0'};
+    if (!digits[0] || !digits[1]) return false;
+    unsigned long value = strtoul(digits, &end, 16);
+    if (*end) return false;
+    *opcode = (unsigned)value;
+    *sub = SUB_NONE;
+    const char *rest = id + 2;
+    if (*rest == '.') {
+        if (rest[1] < '0' || rest[1] > '7') return false;
+        *sub = (unsigned)(rest[1] - '0');
+        rest += 2;
+    }
+    return *rest == '/';
+}
+
+static bool row_matches(const mask_row *row, const cpu_vector *vector)
+{
+    if (is_hand_row(row)) return !strncmp(vector->id, row->source, strlen(row->source));
+    unsigned opcode, sub;
+    if (strcmp(row->source, "V20") || !parse_stem(vector->id, &opcode, &sub)) return false;
+    if (opcode < row->first || opcode > row->last) return false;
+    return row->subs == NO_SUB || (sub != SUB_NONE && (row->subs & (1u << sub)));
+}
+
+static void register_report(unsigned *problems, const char *format, ...)
+{
+    char line[sizeof(register_problem)];
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(line, sizeof(line), format, arguments);
+    va_end(arguments);
+    if (!*problems) memcpy(register_problem, line, sizeof(line));
+    if ((*problems)++ < MAX_REPORTS && !register_quiet) fprintf(stderr, "cpu_opcodes: %s\n", line);
+}
+
+/* Returns the number of problems: a vector hiding a bit that no row names, a hand
+ * vector whose hidden bits differ from its exact row, overlapping hand prefixes,
+ * and a row under which no vector hides any named bit. */
+static unsigned check_mask_register(const mask_row *rows, size_t row_count,
+                                    const cpu_vector *const *lists, const size_t *counts,
+                                    size_t list_count)
+{
+    unsigned problems = 0;
+    bool used[64] = {false};
+    register_problem[0] = '\0';
+    if (row_count > COUNT(used)) {
+        register_report(&problems, "mask register has more than %zu rows", COUNT(used));
+        return problems;
+    }
+    for (size_t a = 0; a < row_count; ++a)
+        for (size_t b = a + 1; b < row_count; ++b)
+            if (is_hand_row(&rows[a]) && is_hand_row(&rows[b]) &&
+                (!strncmp(rows[a].source, rows[b].source, strlen(rows[a].source)) ||
+                 !strncmp(rows[a].source, rows[b].source, strlen(rows[b].source))))
+                register_report(&problems, "mask register hand prefixes overlap: %s and %s",
+                                rows[a].source, rows[b].source);
+    for (size_t l = 0; l < list_count; ++l)
+        for (size_t v = 0; v < counts[l]; ++v) {
+            const cpu_vector *vector = &lists[l][v];
+            uint16_t hidden = (uint16_t)(FLAG_BITS & ~vector->flags_mask), covered = 0;
+            char hidden_names[48], row_names[48];
+            for (size_t r = 0; r < row_count; ++r) {
+                if (!row_matches(&rows[r], vector)) continue;
+                covered |= rows[r].ignored;
+                if (hidden & rows[r].ignored) used[r] = true;
+                if (is_hand_row(&rows[r]) && hidden != rows[r].ignored) {
+                    flag_names(hidden, hidden_names, sizeof(hidden_names));
+                    flag_names(rows[r].ignored, row_names, sizeof(row_names));
+                    register_report(&problems, "%s: hand vector hides %s but its register row says %s",
+                                    vector->id, hidden_names, row_names);
+                }
+            }
+            if (hidden & ~covered) {
+                flag_names((uint16_t)(hidden & ~covered), hidden_names, sizeof(hidden_names));
+                register_report(&problems, "%s: mask hides %s, which no register row names",
+                                vector->id, hidden_names);
+            }
+        }
+    for (size_t r = 0; r < row_count; ++r)
+        if (!used[r]) {
+            char range[48];
+            if (is_hand_row(&rows[r]))
+                snprintf(range, sizeof(range), "%s", rows[r].source);
+            else
+                snprintf(range, sizeof(range), "%02X-%02X sub %02X", rows[r].first, rows[r].last,
+                         rows[r].subs);
+            register_report(&problems, "mask register row matches no vector: %s %s", range,
+                            rows[r].reason);
+        }
+    return problems;
+}
+
+static void print_mask_register(void)
+{
+    printf("cpu_opcodes: mask register\n");
+    for (size_t r = 0; r < COUNT(mask_register); ++r) {
+        const mask_row *row = &mask_register[r];
+        char range[40], bits[48], subs[24] = "";
+        flag_names(row->ignored, bits, sizeof(bits));
+        if (is_hand_row(row)) {
+            snprintf(range, sizeof(range), "%s*", row->source);
+        } else {
+            if (row->first == row->last) snprintf(range, sizeof(range), "%02X", row->first);
+            else snprintf(range, sizeof(range), "%02X-%02X", row->first, row->last);
+            size_t used = 0;
+            for (unsigned sub = 0; sub < 8 && row->subs; ++sub)
+                if (row->subs & (1u << sub))
+                    used += (size_t)snprintf(subs + used, sizeof(subs) - used, " /%u", sub);
+        }
+        printf("  %s%s %s ignores %s (%s): %s\n", range, subs, is_hand_row(row) ? "hand" : row->source,
+               bits, row->confidence, row->reason);
+    }
+}
+
+static bool check_register(void)
+{
+    const cpu_vector *lists[] = {hand_vectors, corpus_vectors};
+    const size_t counts[] = {COUNT(hand_vectors), COUNT(corpus_vectors)};
+    print_mask_register();
+    return check_mask_register(mask_register, COUNT(mask_register), lists, counts, 2) == 0;
+}
+
+/* Mask register cases. Each is a one-row or one-vector register that makes one
+ * check fire (or none). The vectors carry only an id and a mask. */
+static const cpu_vector reg_or_hides_of = {.id = "08/1", .flags_mask = 0x07d5};
+static const cpu_vector reg_or_hides_af = {.id = "08/2", .flags_mask = 0x0fc5};
+static const cpu_vector reg_daa_full = {.id = "27/1", .flags_mask = 0x0fd5};
+static const cpu_vector reg_hand_wider = {.id = "hand/probe-1", .flags_mask = 0x0f01};
+static const mask_row reg_af_row = {0x08, 0x0d, NO_SUB, MF_AF, "V20", "HIGH", "AF test row"};
+static const mask_row reg_daa_row = {0x27, 0x27, NO_SUB, MF_OF, "V20", "HIGH", "stale test row"};
+static const mask_row reg_hand_row = {0, 0, NO_SUB, MF_SF | MF_ZF | MF_AF, "hand/probe-",
+                                      "HIGH", "exact test row"};
+
+/* wanted is NULL for a register that must be clean, else part of the first problem. */
+static bool expect_register(const mask_row *rows, size_t row_count, const cpu_vector *vectors,
+                            size_t vector_total, const char *wanted)
+{
+    const cpu_vector *lists[] = {vectors};
+    const size_t counts[] = {vector_total};
+    register_quiet = true;
+    unsigned problems = check_mask_register(rows, row_count, lists, counts, 1);
+    register_quiet = false;
+    if (wanted ? problems && strstr(register_problem, wanted) : !problems) return true;
+    fprintf(stderr, "mask register self-test expected %s, got %s\n", wanted ? wanted : "a pass",
+            problems ? register_problem : "a pass");
+    return false;
+}
+
+enum { SELF_TESTS = 24 };
+
+static int self_test(awb_machine *machine)
+{
+    unsigned passed = 0;
+    passed += expect(machine, &flags_word_same, NULL);
+    passed += expect(machine, &flags_word_differs, "flags word at 20000");
+    step_cap = 4;
+    passed += expect(machine, &over_step_cap, "step cap reached");
+    step_cap = DEFAULT_STEP_CAP;
+    passed += expect(machine, &over_log, "log overflow");
+    passed += expect(machine, &out_al_ok, NULL);
+    passed += expect(machine, &out_wrong_port, "port number");
+    passed += expect(machine, &out_wrong_value, "port value");
+    passed += expect(machine, &out_wrong_direction, "port direction");
+    passed += expect(machine, &out_ax_ok, NULL);
+    passed += expect(machine, &out_ax_order, "port number");
+    passed += expect(machine, &halts, NULL);
+    passed += expect(machine, &halt_unexpected, "halted expected 0000, got 0001");
+    passed += expect(machine, &stray_write, "byte 20000");
+    passed += expect_sequence(machine, &seq_ok, NULL);
+    passed += expect_sequence(machine, &seq_wrong_byte, "byte 40FFA");
+    passed += expect_sequence(machine, &seq_wrong_clocks, "clocks expected 31, got 32");
+    passed += expect_sequence(machine, &seq_unsupported, "unsupported instruction at step 2");
+    passed += expect_sequence(machine, &seq_lines_unset, "SP expected 0FFA, got 1000");
+    passed += expect_sequence(machine, &seq_irq_never_raised, "from_step is 0");
+    passed += expect_sequence(machine, &seq_wrong_raw, "raw flags expected 0202, got 0002");
+    passed += expect_register(&reg_af_row, 1, &reg_or_hides_of, 1, "08/1: mask hides OF");
+    passed += expect_register(&reg_daa_row, 1, &reg_daa_full, 1, "row matches no vector");
+    passed += expect_register(&reg_af_row, 1, &reg_or_hides_af, 1, NULL);
+    passed += expect_register(&reg_hand_row, 1, &reg_hand_wider, 1,
+                              "hand/probe-1: hand vector hides PF AF ZF SF but");
+    printf("cpu_opcodes_selftest: %u of %u\n", passed, SELF_TESTS);
+    return passed == SELF_TESTS ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 static int replay(awb_machine *machine)
 {
     size_t count = vector_count(), passed = 0, fixes = 0, waiting = 0, reports = 0;
@@ -903,8 +1084,9 @@ int main(int argc, char **argv)
         status = self_test(machine);
     } else {
         bool covered = check_coverage(machine);
+        bool registered = check_register();
         status = replay(machine);
-        if (!covered) status = EXIT_FAILURE;
+        if (!covered || !registered) status = EXIT_FAILURE;
     }
     free(machine);
     return status;

@@ -223,4 +223,59 @@ static const struct {
     {0xff, 3, 6, 4}     /* FF /6 with SP */
 };
 
+/* Flag bits a vector may hide, as in the V30MZ FLAGS word. */
+enum {
+    MF_CF = 0x0001, MF_PF = 0x0004, MF_AF = 0x0010, MF_ZF = 0x0040, MF_SF = 0x0080,
+    MF_OF = 0x0800
+};
+
+/* Every flag bit that any vector's flags_mask ignores, with the reason. A row
+ * covers the vectors whose opcode lies in first-last and whose sub-opcode is in
+ * subs (0 means any), where `source` is "V20" (corpus ids STEM/IDX) or a "hand/"
+ * id prefix. A V20 row gives the bits its vectors may hide, and some of its
+ * vectors hide fewer (a rotate at count one). A hand row is exact: every vector
+ * whose id starts with the prefix hides precisely `ignored`. The test program
+ * prints this table, fails on a vector that hides a bit no row names, and fails
+ * on a row that no vector hides a named bit under. Add a row, with a source,
+ * before a mask is allowed. */
+typedef struct {
+    uint8_t first, last, subs;
+    uint16_t ignored;
+    const char *source;
+    const char *confidence;
+    const char *reason;
+} mask_row;
+
+static const mask_row mask_register[] = {
+    {0x08, 0x0d, NO_SUB, MF_AF, "V20", "HIGH", "AF is undefined after OR"},
+    {0x20, 0x25, NO_SUB, MF_AF, "V20", "HIGH", "AF is undefined after AND"},
+    {0x30, 0x35, NO_SUB, MF_AF, "V20", "HIGH", "AF is undefined after XOR"},
+    {0x84, 0x85, NO_SUB, MF_AF, "V20", "HIGH", "AF is undefined after TEST"},
+    {0xa8, 0xa9, NO_SUB, MF_AF, "V20", "HIGH", "AF is undefined after TEST"},
+    {0xf6, 0xf7, 0x01, MF_AF, "V20", "HIGH", "AF is undefined after TEST"},
+    {0x80, 0x83, 0x52, MF_AF, "V20", "HIGH", "AF is undefined after OR, AND and XOR"},
+    {0xc0, 0xc1, 0xb0, MF_AF | MF_OF, "V20", "HIGH",
+     "AF is undefined after a shift; OF is defined only for a count of one"},
+    {0xd0, 0xd1, 0xb0, MF_AF, "V20", "HIGH", "AF is undefined after a shift"},
+    {0xd2, 0xd3, 0xb0, MF_AF | MF_OF, "V20", "HIGH",
+     "AF is undefined after a shift; OF is defined only for a count of one"},
+    {0xc0, 0xc1, 0x0f, MF_OF, "V20", "HIGH", "OF is defined only for a rotate count of one"},
+    {0xd2, 0xd3, 0x0f, MF_OF, "V20", "HIGH", "OF is defined only for a rotate count of one"},
+    {0x27, 0x27, NO_SUB, MF_OF, "V20", "MEDIUM", "undefined on the V20; V30MZ OF is checked by hand vectors"},
+    {0x2f, 0x2f, NO_SUB, MF_OF, "V20", "MEDIUM", "undefined on the V20; V30MZ OF is checked by hand vectors"},
+    {0x37, 0x37, NO_SUB, MF_OF | MF_SF | MF_ZF | MF_PF, "V20", "HIGH",
+     "undefined after ASCII adjust"},
+    {0x3f, 0x3f, NO_SUB, MF_OF | MF_SF | MF_ZF | MF_PF, "V20", "HIGH",
+     "undefined after ASCII adjust"},
+    {0x69, 0x69, NO_SUB, MF_SF | MF_ZF | MF_AF | MF_PF, "V20", "MEDIUM", "undefined after multiply"},
+    {0x6b, 0x6b, NO_SUB, MF_SF | MF_ZF | MF_AF | MF_PF, "V20", "MEDIUM", "undefined after multiply"},
+    {0xf6, 0xf7, 0x30, MF_SF | MF_ZF | MF_AF | MF_PF, "V20", "MEDIUM", "undefined after multiply"},
+    {0xf6, 0xf7, 0xc0, MF_OF | MF_SF | MF_ZF | MF_AF | MF_PF | MF_CF, "V20", "MEDIUM",
+     "undefined after divide"},
+    {0xd4, 0xd5, NO_SUB, MF_OF | MF_AF | MF_CF, "V20", "MEDIUM",
+     "undefined after BCD multiply and divide adjusts"},
+    {0, 0, NO_SUB, MF_SF | MF_ZF | MF_AF | MF_PF, "hand/imul-6b-", "MEDIUM",
+     "no source states SF, ZF, AF or PF for IMUL with an immediate"}
+};
+
 #endif
