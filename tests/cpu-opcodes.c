@@ -461,12 +461,24 @@ static void match_rows(form_class *found, unsigned class, const manifest_row *ro
     }
 }
 
-static form_class classify(unsigned opcode, unsigned second)
+/* The three row tables the coverage walk judges. A test can supply others. */
+typedef struct {
+    const manifest_row *documented, *accepted, *unsupported;
+    size_t documented_count, accepted_count, unsupported_count;
+} row_tables;
+
+static const row_tables production_tables = {
+    documented_rows, accepted_rows, unsupported_rows,
+    COUNT(documented_rows), COUNT(accepted_rows), COUNT(unsupported_rows)
+};
+
+static form_class classify(const row_tables *tables, unsigned opcode, unsigned second)
 {
     form_class found = {CLASS_NONE, 0, SUB_NONE, FORM_NONE};
-    match_rows(&found, CLASS_DOCUMENTED, documented_rows, COUNT(documented_rows), opcode, second);
-    match_rows(&found, CLASS_ACCEPTED, accepted_rows, COUNT(accepted_rows), opcode, second);
-    match_rows(&found, CLASS_UNSUPPORTED, unsupported_rows, COUNT(unsupported_rows), opcode, second);
+    match_rows(&found, CLASS_DOCUMENTED, tables->documented, tables->documented_count, opcode, second);
+    match_rows(&found, CLASS_ACCEPTED, tables->accepted, tables->accepted_count, opcode, second);
+    match_rows(&found, CLASS_UNSUPPORTED, tables->unsupported, tables->unsupported_count,
+               opcode, second);
     return found;
 }
 
@@ -474,15 +486,6 @@ static bool is_prefix(unsigned opcode)
 {
     for (size_t i = 0; i < COUNT(prefix_rows); ++i)
         if (prefix_rows[i].byte == opcode) return true;
-    return false;
-}
-
-static bool is_pending(unsigned opcode, unsigned sub)
-{
-    for (size_t i = 0; i < COUNT(pending_rows); ++i)
-        if (opcode >= pending_rows[i].first && opcode <= pending_rows[i].last &&
-            (!pending_rows[i].subs || (sub != SUB_NONE && (pending_rows[i].subs & (1u << sub)))))
-            return true;
     return false;
 }
 
@@ -506,43 +509,41 @@ static bool probe(awb_machine *machine, bool nonzero, uint8_t first, uint8_t sec
     return ran;
 }
 
-/* NULL when the core did what the class and pending state require. */
-static const char *judge(bool ran, unsigned class, bool pending)
+/* NULL when the core did what the class requires: a documented or accepted
+ * form must run and an expected-unsupported form must not. */
+static const char *judge(bool ran, unsigned class)
 {
     if (class == CLASS_UNSUPPORTED) return ran ? "unsupported form executes" : NULL;
-    if (pending) return ran ? "pending form now executes; remove it from pending" : NULL;
     if (ran) return NULL;
     return class == CLASS_DOCUMENTED ? "documented form reports unsupported" :
                                        "accepted form reports unsupported";
+}
+
+/* The first problem the coverage walk or the cell check found is kept in
+ * coverage_problem so the self-tests can check what was reported. */
+static char coverage_problem[200];
+static bool coverage_quiet;
+
+#if defined(__GNUC__)
+__attribute__((format(printf, 1, 2)))
+#endif
+static void coverage_report(const char *format, ...)
+{
+    char line[sizeof(coverage_problem)];
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(line, sizeof(line), format, arguments);
+    va_end(arguments);
+    if (!coverage_problem[0]) snprintf(coverage_problem, sizeof(coverage_problem), "%s", line);
+    if (!coverage_quiet) fprintf(stderr, "cpu_opcodes: %s\n", line);
 }
 
 static void report_form(unsigned opcode, unsigned sub, unsigned form, const char *problem)
 {
     char suffix[16] = "";
     if (sub != SUB_NONE) snprintf(suffix, sizeof(suffix), " /%u", sub);
-    fprintf(stderr, "cpu_opcodes: opcode %02X%s%s: %s\n", opcode, suffix,
-            form == FORM_REG ? " reg" : form == FORM_MEM ? " mem" : "", problem);
-}
-
-/* A pending row has to name something that could execute later. */
-static bool pending_names_forms(void)
-{
-    bool passed = true;
-    for (size_t i = 0; i < COUNT(pending_rows); ++i) {
-        for (unsigned opcode = pending_rows[i].first; opcode <= pending_rows[i].last; ++opcode) {
-            bool named = is_prefix(opcode);
-            for (unsigned second = 0; second < 256 && !named; ++second) {
-                form_class found = classify(opcode, second);
-                named = (found.class == CLASS_DOCUMENTED || found.class == CLASS_ACCEPTED) &&
-                        is_pending(opcode, found.sub);
-            }
-            if (!named) {
-                report_form(opcode, SUB_NONE, FORM_NONE, "pending row names no form");
-                passed = false;
-            }
-        }
-    }
-    return passed;
+    coverage_report("opcode %02X%s%s: %s", opcode, suffix,
+                    form == FORM_REG ? " reg" : form == FORM_MEM ? " mem" : "", problem);
 }
 
 static bool check_prefixes(awb_machine *machine)
@@ -550,42 +551,33 @@ static bool check_prefixes(awb_machine *machine)
     bool passed = true;
     for (size_t i = 0; i < COUNT(prefix_probes); ++i) {
         uint8_t prefix = prefix_probes[i].prefix, opcode = prefix_probes[i].opcode;
-        bool pending = prefix_probes[i].rule == PREFIX_LOCK && is_pending(prefix, SUB_NONE);
         unsigned class = prefix_probes[i].rule == PREFIX_ACCEPTED ? CLASS_ACCEPTED : CLASS_DOCUMENTED;
         const char *problem = NULL;
         for (int state = 0; state < 2 && !problem; ++state)
-            problem = judge(probe(machine, state != 0, prefix, opcode), class, pending);
+            problem = judge(probe(machine, state != 0, prefix, opcode), class);
         if (problem) {
-            fprintf(stderr, "cpu_opcodes: opcode %02X before %02X (%s): %s\n",
-                    (unsigned)prefix, (unsigned)opcode, prefix_probes[i].reason, problem);
+            coverage_report("opcode %02X before %02X (%s): %s", (unsigned)prefix,
+                            (unsigned)opcode, prefix_probes[i].reason, problem);
             passed = false;
         }
     }
     return passed;
 }
 
-static void print_pending(unsigned cells)
+/* Two-way check: what the manifest says runs must run, and nothing else may.
+ * The three class counts are recounted here and compared with the locked values. */
+static bool check_coverage(awb_machine *machine, const row_tables *tables, bool production)
 {
-    printf("cpu_opcodes: pending:");
-    for (size_t i = 0; i < COUNT(pending_rows); ++i)
-        for (unsigned opcode = pending_rows[i].first; opcode <= pending_rows[i].last; ++opcode) {
-            if (!pending_rows[i].subs) printf(" %02X", opcode);
-            for (unsigned sub = 0; sub < 8; ++sub)
-                if (pending_rows[i].subs & (1u << sub)) printf(" %02X /%u", opcode, sub);
-        }
-    printf(" (%u documented cells)\n", cells);
-}
-
-/* Two-way check: what the manifest says runs must run, and nothing else may. */
-static bool check_coverage(awb_machine *machine)
-{
-    static bool seen[256][SUB_NONE + 1][3], reported[256][SUB_NONE + 1][3];
-    unsigned cells = 0, forms = 0, pending_cells = 0, reports = 0;
+    static bool seen[CLASS_UNSUPPORTED + 1][256][SUB_NONE + 1][3], reported[256][SUB_NONE + 1][3];
+    unsigned cells[CLASS_UNSUPPORTED + 1] = {0}, forms[CLASS_UNSUPPORTED + 1] = {0}, reports = 0;
     bool passed = true;
+    memset(seen, 0, sizeof(seen));
+    memset(reported, 0, sizeof(reported));
+    coverage_problem[0] = '\0';
     for (unsigned opcode = 0; opcode < 256; ++opcode) {
-        bool form_seen[SUB_NONE + 1] = {false};
+        bool form_seen[CLASS_UNSUPPORTED + 1][SUB_NONE + 1] = {{false}};
         for (unsigned second = 0; second < 256; ++second) {
-            form_class found = classify(opcode, second);
+            form_class found = classify(tables, opcode, second);
             const char *problem = NULL;
             unsigned sub = found.sub, form = found.form;
             if (found.matches != (is_prefix(opcode) ? 0u : 1u)) {
@@ -595,17 +587,15 @@ static bool check_coverage(awb_machine *machine)
             } else if (!found.matches) {
                 continue; /* prefix bytes are probed with a following instruction */
             } else {
-                bool pending = found.class != CLASS_UNSUPPORTED && is_pending(opcode, sub);
-                if (found.class == CLASS_DOCUMENTED && !seen[opcode][sub][form]) {
-                    seen[opcode][sub][form] = true;
-                    ++cells;
-                    pending_cells += pending;
-                    forms += !form_seen[sub];
-                    form_seen[sub] = true;
+                if (!seen[found.class][opcode][sub][form]) {
+                    seen[found.class][opcode][sub][form] = true;
+                    ++cells[found.class];
+                    forms[found.class] += !form_seen[found.class][sub];
+                    form_seen[found.class][sub] = true;
                 }
                 for (int state = 0; state < 2 && !problem; ++state)
                     problem = judge(probe(machine, state != 0, (uint8_t)opcode, (uint8_t)second),
-                                    found.class, pending);
+                                    found.class);
             }
             if (!problem) continue;
             passed = false;
@@ -614,15 +604,30 @@ static bool check_coverage(awb_machine *machine)
             if (reports++ < MAX_REPORTS) report_form(opcode, sub, form, problem);
         }
     }
-    if (cells != DOCUMENTED_CELLS || forms != DOCUMENTED_FORMS) {
-        fprintf(stderr, "cpu_opcodes: manifest has %u documented cells and %u forms, "
-                "expected %d and %d\n", cells, forms, DOCUMENTED_CELLS, DOCUMENTED_FORMS);
-        passed = false;
+    if (production) {
+        if (cells[CLASS_DOCUMENTED] != DOCUMENTED_CELLS || forms[CLASS_DOCUMENTED] != DOCUMENTED_FORMS) {
+            coverage_report("manifest has %u documented cells and %u forms, expected %d and %d",
+                            cells[CLASS_DOCUMENTED], forms[CLASS_DOCUMENTED], DOCUMENTED_CELLS,
+                            DOCUMENTED_FORMS);
+            passed = false;
+        }
+        if (cells[CLASS_ACCEPTED] != ACCEPTED_CELLS) {
+            coverage_report("manifest has %u accepted cells, expected %d", cells[CLASS_ACCEPTED],
+                            ACCEPTED_CELLS);
+            passed = false;
+        }
+        if (cells[CLASS_UNSUPPORTED] != UNSUPPORTED_CELLS ||
+            forms[CLASS_UNSUPPORTED] != UNSUPPORTED_FORMS) {
+            coverage_report("manifest has %u expected-unsupported cells and %u forms, "
+                            "expected %d and %d", cells[CLASS_UNSUPPORTED],
+                            forms[CLASS_UNSUPPORTED], UNSUPPORTED_CELLS, UNSUPPORTED_FORMS);
+            passed = false;
+        }
     }
-    passed &= pending_names_forms();
     passed &= check_prefixes(machine);
-    printf("cpu_opcodes: documented cells: %u\n", cells);
-    print_pending(pending_cells);
+    if (production)
+        printf("cpu_opcodes: cells: %u documented, %u accepted, %u expected unsupported\n",
+               cells[CLASS_DOCUMENTED], cells[CLASS_ACCEPTED], cells[CLASS_UNSUPPORTED]);
     return passed;
 }
 
@@ -650,109 +655,45 @@ static decoded decode_vector(const cpu_vector *vector)
                      (uint8_t)(modrm & 7)};
 }
 
-static bool in_pending_form(const cpu_vector *vector)
-{
-    decoded found = decode_vector(vector);
-    uint8_t modrm = (uint8_t)((found.mod << 6) | (found.reg << 3) | found.rm);
-    return is_pending(found.opcode, classify(found.opcode, modrm).sub);
-}
-
-/* A pending form must still report unsupported, whatever the vector expects. */
-static bool still_unsupported(awb_machine *machine, const cpu_vector *vector)
-{
-    load(machine, vector);
-    bool ran = awb_cpu_step(machine) != 0;
-    unload(vector);
-    return !ran;
-}
-
-/* The bug that explains why this vector fails today, or NULL. */
-static const char *pending_fix(const cpu_vector *vector)
-{
-    for (size_t i = 0; pending_fixes[i].id; ++i)
-        if (!strcmp(pending_fixes[i].id, vector->id)) return pending_fixes[i].bug;
-    return NULL;
-}
-
-/* No entry may outlive its vectors. */
-static bool pending_fixes_name_vectors(void)
-{
-    bool passed = true;
-    for (size_t i = 0; pending_fixes[i].id; ++i) {
-        bool named = false;
-        for (size_t v = 0; v < vector_count() && !named; ++v)
-            named = !strcmp(pending_fixes[i].id, vector_at(v)->id);
-        if (!named) {
-            fprintf(stderr, "cpu_opcodes: %s: pending fix names no vector\n", pending_fixes[i].id);
-            passed = false;
-        }
-    }
-    return passed;
-}
-
-/* The one field a vector under a pending fix may differ in: a flags-only bug
- * (the closed B5, B7 and B8 were) differs in FLAGS alone. Any other failure is a
- * regression. */
-static const char *pending_field(const char *bug)
-{
-    (void)bug;
-    return "FLAGS expected";
-}
-
-static bool fails_as_pending(const cpu_vector *vector, const char *bug, const char *result)
-{
-    size_t skip = strlen(vector->id) + 2; /* "<id>: " */
-    return strlen(result) >= skip && !strncmp(result, vector->id, skip - 2) &&
-           !strncmp(result + skip, pending_field(bug), strlen(pending_field(bug)));
-}
-
-static void print_fixes(const unsigned *counts)
-{
-    static const char *const bugs[] = {"B4", "B5", "B7", "B8"};
-    printf("cpu_opcodes: pending fixes:");
-    for (size_t i = 0; i < COUNT(bugs); ++i) printf(" %s %u", bugs[i], counts[i]);
-    printf("\n");
-}
-
-static unsigned *fix_count(unsigned *counts, const char *bug)
-{
-    return &counts[bug[1] == '4' ? 0 : bug[1] == '5' ? 1 : bug[1] == '7' ? 2 : 3];
-}
-
-/* Cells with a vector that passed. A vector that fails as a pending fix does
- * not count, because it proves only that the known bug is still there. */
-static bool behavior_checked[256][SUB_NONE + 1][3];
+/* Cells with a vector that passed. */
+typedef bool checked_cells[256][SUB_NONE + 1][3];
+static checked_cells behavior_checked;
 
 static void mark_cell(const cpu_vector *vector)
 {
     decoded found = decode_vector(vector);
     uint8_t modrm = (uint8_t)((found.mod << 6) | (found.reg << 3) | found.rm);
-    form_class cell = classify(found.opcode, modrm);
+    form_class cell = classify(&production_tables, found.opcode, modrm);
     behavior_checked[found.opcode][cell.sub][cell.form] = true;
 }
 
-/* A documented cell that runs needs a behavior check, not only a probe. */
-static bool check_cell_vectors(void)
+/* A documented or accepted cell that runs needs a behavior check, not only a
+ * probe. */
+static bool check_cell_vectors(const row_tables *tables, const checked_cells *checked)
 {
     static bool reported[256][SUB_NONE + 1][3];
     unsigned reports = 0;
     bool passed = true;
+    memset(reported, 0, sizeof(reported));
+    coverage_problem[0] = '\0';
     for (unsigned opcode = 0; opcode < 256; ++opcode)
         for (unsigned second = 0; second < 256; ++second) {
-            form_class found = classify(opcode, second);
-            if (found.class != CLASS_DOCUMENTED || is_pending(opcode, found.sub) ||
-                behavior_checked[opcode][found.sub][found.form] ||
+            form_class found = classify(tables, opcode, second);
+            if ((found.class != CLASS_DOCUMENTED && found.class != CLASS_ACCEPTED) ||
+                (*checked)[opcode][found.sub][found.form] ||
                 reported[opcode][found.sub][found.form])
                 continue;
             reported[opcode][found.sub][found.form] = true;
             passed = false;
             if (reports++ < MAX_REPORTS)
-                report_form(opcode, found.sub, found.form, "documented cell has no passing vector");
+                report_form(opcode, found.sub, found.form,
+                            found.class == CLASS_DOCUMENTED ? "documented cell has no passing vector" :
+                                                              "accepted cell has no passing vector");
         }
     return passed;
 }
 
-/* Sequences never mark a documented cell and are not pending-form vectors. */
+/* Sequences never mark a documented cell. */
 static bool run_sequences(awb_machine *machine)
 {
     size_t count = COUNT(sequence_vectors), passed = 0, reports = 0;
@@ -945,7 +886,95 @@ static bool expect_register(const mask_row *rows, size_t row_count, const cpu_ve
     return false;
 }
 
-enum { SELF_TESTS = 24 };
+/* Gate cases. Each runs the coverage walk or the cell check on a changed copy of
+ * the row tables and expects one named message first. */
+enum { MAX_ROWS = 128 };
+
+typedef struct {
+    manifest_row documented[MAX_ROWS], accepted[MAX_ROWS], unsupported[MAX_ROWS];
+    row_tables tables;
+} table_copy;
+
+static void copy_tables(table_copy *copy)
+{
+    memcpy(copy->documented, documented_rows, sizeof(documented_rows));
+    memcpy(copy->accepted, accepted_rows, sizeof(accepted_rows));
+    memcpy(copy->unsupported, unsupported_rows, sizeof(unsupported_rows));
+    copy->tables = (row_tables){copy->documented, copy->accepted, copy->unsupported,
+                                COUNT(documented_rows), COUNT(accepted_rows),
+                                COUNT(unsupported_rows)};
+}
+
+/* Removes the row that covers exactly first..last from the documented copy. */
+static bool drop_documented(table_copy *copy, uint8_t first, uint8_t last)
+{
+    for (size_t i = 0; i < copy->tables.documented_count; ++i)
+        if (copy->documented[i].first == first && copy->documented[i].last == last) {
+            memmove(&copy->documented[i], &copy->documented[i + 1],
+                    (copy->tables.documented_count - i - 1) * sizeof(manifest_row));
+            --copy->tables.documented_count;
+            return true;
+        }
+    return false;
+}
+
+static bool gate_said(const char *wanted, const char *what)
+{
+    if (strstr(coverage_problem, wanted)) return true;
+    fprintf(stderr, "gate self-test %s: expected \"%s\", got \"%s\"\n", what, wanted,
+            coverage_problem[0] ? coverage_problem : "no problem");
+    return false;
+}
+
+/* No table names 40-4F, so the walk reports the first of them as unclassified. */
+static bool gate_reports_unlisted(awb_machine *machine)
+{
+    table_copy copy;
+    copy_tables(&copy);
+    if (!drop_documented(&copy, 0x40, 0x4f)) return false;
+    coverage_quiet = true;
+    bool passed = check_coverage(machine, &copy.tables, false);
+    coverage_quiet = false;
+    return !passed && gate_said("opcode 40 /0 mem: unclassified form", "unlisted opcode");
+}
+
+/* Every cell has a check but one documented cell and one accepted cell lose it. */
+static bool gate_reports_missing_vector(void)
+{
+    static checked_cells checked;
+    memset(checked, 1, sizeof(checked));
+    coverage_quiet = true;
+    bool clean = check_cell_vectors(&production_tables, &checked);
+    checked[0x90][SUB_NONE][FORM_NONE] = false;
+    bool documented = !check_cell_vectors(&production_tables, &checked) &&
+                      gate_said("opcode 90: documented cell has no passing vector",
+                                "documented cell without a vector");
+    checked[0x90][SUB_NONE][FORM_NONE] = true;
+    checked[0xd8][SUB_NONE][FORM_REG] = false;
+    bool accepted = !check_cell_vectors(&production_tables, &checked) &&
+                    gate_said("opcode D8 reg: accepted cell has no passing vector",
+                              "accepted cell without a vector");
+    coverage_quiet = false;
+    return clean && documented && accepted;
+}
+
+/* NOP is listed as expected-unsupported although the core runs it. */
+static bool gate_reports_unsupported_runs(awb_machine *machine)
+{
+    table_copy copy;
+    copy_tables(&copy);
+    for (size_t i = 0; i < copy.tables.documented_count; ++i)
+        if (copy.documented[i].first == 0x90 && copy.documented[i].last == 0x97)
+            copy.documented[i].first = 0x91;
+    copy.unsupported[copy.tables.unsupported_count++] =
+        (manifest_row){0x90, 0x90, NO_SUB, FORM_NONE, SECOND_ANY, "test row"};
+    coverage_quiet = true;
+    bool passed = check_coverage(machine, &copy.tables, false);
+    coverage_quiet = false;
+    return !passed && gate_said("opcode 90: unsupported form executes", "unsupported form runs");
+}
+
+enum { SELF_TESTS = 27 };
 
 static int self_test(awb_machine *machine)
 {
@@ -977,42 +1006,21 @@ static int self_test(awb_machine *machine)
     passed += expect_register(&reg_af_row, 1, &reg_or_hides_af, 1, NULL);
     passed += expect_register(&reg_hand_row, 1, &reg_hand_wider, 1,
                               "hand/probe-1: hand vector hides PF AF ZF SF but");
+    passed += gate_reports_unlisted(machine);
+    passed += gate_reports_missing_vector();
+    passed += gate_reports_unsupported_runs(machine);
     printf("cpu_opcodes_selftest: %u of %u\n", passed, SELF_TESTS);
     return passed == SELF_TESTS ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 static int replay(awb_machine *machine)
 {
-    size_t count = vector_count(), passed = 0, fixes = 0, waiting = 0, reports = 0;
-    unsigned bug_counts[4] = {0};
-    bool failed = !pending_fixes_name_vectors();
+    size_t count = vector_count(), passed = 0, reports = 0;
+    bool failed = false;
     for (size_t i = 0; i < count; ++i) {
         const cpu_vector *vector = vector_at(i);
-        if (in_pending_form(vector)) {
-            if (still_unsupported(machine, vector)) {
-                ++waiting;
-            } else {
-                failed = true;
-                if (reports++ < MAX_REPORTS)
-                    fprintf(stderr, "cpu_opcodes: %s: pending form now executes; "
-                            "remove it from pending\n", vector->id);
-            }
-            continue;
-        }
         const char *result = run_vector(machine, vector);
-        const char *bug = pending_fix(vector);
-        if (bug && result && fails_as_pending(vector, bug, result)) {
-            ++fixes;
-            ++*fix_count(bug_counts, bug);
-        } else if (bug && result) {
-            failed = true;
-            if (reports++ < MAX_REPORTS)
-                fprintf(stderr, "%s (pending %s allows only %s)\n", result, bug,
-                        pending_field(bug));
-        } else if (bug) {
-            fprintf(stderr, "cpu_opcodes: %s: pending fix now passes; remove it\n", vector->id);
-            failed = true;
-        } else if (!result) {
+        if (!result) {
             ++passed;
             mark_cell(vector);
         } else {
@@ -1020,11 +1028,9 @@ static int replay(awb_machine *machine)
             if (reports++ < MAX_REPORTS) fprintf(stderr, "%s\n", result);
         }
     }
-    printf("cpu_opcodes: %zu of %zu vectors passed, %zu pending fixes, %zu in pending forms\n",
-           passed, count, fixes, waiting);
-    print_fixes(bug_counts);
+    printf("cpu_opcodes: %zu of %zu vectors passed\n", passed, count);
     failed |= !run_sequences(machine);
-    failed |= !check_cell_vectors();
+    failed |= !check_cell_vectors(&production_tables, &behavior_checked);
     if (!COUNT(hand_vectors) || !COUNT(corpus_vectors)) {
         fprintf(stderr, "cpu_opcodes: empty vector array\n");
         failed = true;
@@ -1045,7 +1051,7 @@ int main(int argc, char **argv)
     if (testing_harness) {
         status = self_test(machine);
     } else {
-        bool covered = check_coverage(machine);
+        bool covered = check_coverage(machine, &production_tables, true);
         bool registered = check_register();
         status = replay(machine);
         if (!covered || !registered) status = EXIT_FAILURE;

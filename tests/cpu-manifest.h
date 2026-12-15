@@ -24,8 +24,15 @@ typedef struct {
 #define PLAIN(first, last, name) {first, last, NO_SUB, FORM_NONE, SECOND_ANY, name}
 #define MODRM(first, last, subs, forms, name) {first, last, subs, forms, SECOND_ANY, name}
 
-/* 532 cells (opcode, sub-opcode, register or memory) over 385 forms. */
-enum { DOCUMENTED_CELLS = 532, DOCUMENTED_FORMS = 385 };
+/* Cell counts of the three classes below, locked once here and compared with
+ * the gate's own recount. A cell is one (opcode, sub-opcode, register or memory)
+ * triple and a form is one (opcode, sub-opcode) pair. Documented: 532 cells over
+ * 385 forms. Accepted: 10 cells. Expected unsupported: 104 cells over 59 forms. */
+enum {
+    DOCUMENTED_CELLS = 532, DOCUMENTED_FORMS = 385,
+    ACCEPTED_CELLS = 10,
+    UNSUPPORTED_CELLS = 104, UNSUPPORTED_FORMS = 59
+};
 
 static const manifest_row documented_rows[] = {
     MODRM(0x00, 0x03, NO_SUB, FORM_BOTH, "ADD"),
@@ -107,15 +114,15 @@ static const manifest_row documented_rows[] = {
     MODRM(0xff, 0xff, 0x28, FORM_MEM, "CALL and BR far, memory only")
 };
 
-/* Executes by decision D2 although Table A-1 does not list it. Not a documented
- * cell, so it needs no vector per cell. F2 before a non-compare string is the
+/* Executes by decision D2 although Table A-1 does not list it. Each cell needs a
+ * passing behavior vector, like a documented cell. F2 before a non-compare string is the
  * third such form and is probed with the prefixes below. */
 static const manifest_row accepted_rows[] = {
     MODRM(0xd8, 0xdf, NO_SUB, FORM_REG, "FPO1 with mod=11, no effect"),
     {0xd4, 0xd5, NO_SUB, FORM_NONE, SECOND_NOT_0A, "AAM and AAD with another immediate"}
 };
 
-/* Must report unsupported (decision D1). */
+/* Must report unsupported (decision D1). Each row carries its reason. */
 static const manifest_row unsupported_rows[] = {
     PLAIN(0x0f, 0x0f, "not documented; the 2-bit sreg pattern would make it POP PS, "
                       "kept unsupported as a named exception"),
@@ -154,9 +161,10 @@ static const struct {
     {0xf3, "REP and REPE"}
 };
 
-/* PREFIX_REP_IGNORED follows the rule that REP before a non-string instruction
- * is ignored. PREFIX_LOCK follows the pending state of F0. */
-enum { PREFIX_RUNS, PREFIX_ACCEPTED, PREFIX_REP_IGNORED, PREFIX_LOCK };
+/* A probe must run in both CPU states. PREFIX_RUNS names a documented form and
+ * PREFIX_ACCEPTED one the core runs by decision D2 though Table A-1 does not
+ * list it. */
+enum { PREFIX_RUNS, PREFIX_ACCEPTED };
 
 static const struct {
     uint8_t prefix, opcode, rule;
@@ -166,39 +174,15 @@ static const struct {
     {0x2e, 0x90, PREFIX_RUNS, "segment override before NOP"},
     {0x36, 0x90, PREFIX_RUNS, "segment override before NOP"},
     {0x3e, 0x90, PREFIX_RUNS, "segment override before NOP"},
-    {0xf2, 0x90, PREFIX_REP_IGNORED, "REPNE before a non-string instruction"},
-    {0xf3, 0x90, PREFIX_REP_IGNORED, "REP before a non-string instruction"},
+    {0xf2, 0x90, PREFIX_RUNS, "REPNE before a non-string instruction"},
+    {0xf3, 0x90, PREFIX_RUNS, "REP before a non-string instruction"},
     {0xf3, 0xaa, PREFIX_RUNS, "REP STM, listed"},
     {0xf2, 0xae, PREFIX_RUNS, "REPNE CMPM, listed"},
     {0xf2, 0xaa, PREFIX_ACCEPTED, "REPNE STM, accepted by decision D2 and not listed"},
     {0xf3, 0x6c, PREFIX_RUNS, "REP INS, listed"},
     {0xf3, 0x6e, PREFIX_RUNS, "REP OUTS, listed"},
     {0xf2, 0x6c, PREFIX_ACCEPTED, "REPNE INS, accepted by decision D2 and not listed"},
-    {0xf0, 0x90, PREFIX_LOCK, "BUSLOCK before NOP"}
-};
-
-/* Documented or accepted forms the core does not run yet. Each must report
- * unsupported until its row is removed. subs 0 covers the whole first byte. */
-static const struct {
-    uint8_t first, last, subs;
-    const char *reason;
-} pending_rows[] = {
-    /* The table holds no forms. The row below has an empty range (first above
-     * last), so no loop body runs and no opcode matches. The whole table and its
-     * consumers are removed in this phase. */
-    {1, 0, 0, "inert"}
-};
-
-/* Behavior the core runs but gets wrong. Each vector named here must still
- * fail; the named phase removes its entry. B6 (AF at shift count 0) is closed
- * by the count-zero rule, held as an unverified default (vector README). */
-static const struct {
-    const char *id, *bug;
-    int phase;
-} pending_fixes[] = {
-    /* B5, B7 and B8 are closed. The terminating all-zero row stays so the table
-     * is never empty (an empty initializer is rejected in C17); loops stop at it. */
-    {0, 0, 0}
+    {0xf0, 0x90, PREFIX_RUNS, "BUSLOCK before NOP"}
 };
 
 /* Flag bits a vector may hide, as in the V30MZ FLAGS word. */
