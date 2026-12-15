@@ -115,6 +115,27 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/fault-div-b-ffff-by-ff` | AX=`FFFF` by `FF` is 257 (`101h`): divide error. | Same. | MEDIUM |
 | `hand/fault-div-b-zero` | BL=0: divide error, AX=`1234` unchanged. | Same, and WSCpuTest (AX is not modified). | MEDIUM |
 | `hand/fault-div-b-ah` | `F6 F4` DIV AH on AX=`0305`: divisor 3, `0305h`/3 = 257: divide error. | Same. | MEDIUM |
+| `hand/idiv-b-m7-by-2` | `F6 FB` IDIV BL on AX=`FFF9` (-7) by 2: quotient -3 (`FD`), remainder -1 (`FF`), AX=`FFFD`; SF set, PF clear, ZF clear, AF cleared (`F082`); mask `07D4` (register row `hand/idiv-`: CF and OF hidden). | Encoding: manual Table A-1. Range and zero rules: Sacred Tech Scroll and WSCpuTest facts, checked against the V20 corpus. Flags: WSCpuTest. | MEDIUM |
+| `hand/idiv-b-127` | AX=`00FE` by 2: AL=`7F`, AH=`00` (`F002`). | Same. | MEDIUM |
+| `hand/idiv-b-m127` | AX=`FF02` (-254) by 2: quotient -127 (`81`), AX=`0081`, SF and PF set (`F086`). | Same. | MEDIUM |
+| `hand/idiv-b-zero-quot` | AX=`0001` by 5: quotient 0, remainder 1, AX=`0100`, ZF and PF set from AL (`F046`). | Same. | MEDIUM |
+| `hand/idiv-b-mem` | `F6 3E 00 02` IDIV byte [0200], byte 2 at DS:`0200`, AX=`FFF9`: AX=`FFFD` (`F082`). | Same. | MEDIUM |
+| `hand/fault-idiv-b-128` | AX=`0100` by 2: quotient +128 is above +127, divide error (mask `0700`, register row `hand/fault-`), AX unchanged. | Range rule: Sacred Tech Scroll, V20 corpus. | MEDIUM |
+| `hand/fault-idiv-b-m128` | AX=`FF00` (-256) by 2: quotient -128 faults. The boundary is held: the V20 corpus has one byte case, no hardware measurement was run. | Sacred Tech Scroll, V20 corpus (one case). | MEDIUM |
+| `hand/fault-idiv-b-m129` | AX=`FEFE` (-258) by 2: quotient -129, divide error. | Same. | MEDIUM |
+| `hand/fault-idiv-b-min-by-m1` | AX=`8000` by `FF` (-1): +32768, divide error; the core divides in 64 bits so the host never sees INT_MIN / -1 in a narrow type. | Same. | MEDIUM |
+| `hand/fault-idiv-b-zero` | BL=0, AX=`0005`: divide error. | Same. | MEDIUM |
+| `hand/minzero-idiv-b` | AX=`8000` by a zero byte divisor does not fault: AX=`0081`. Status flags hidden (mask `0700`, register row `hand/minzero-`). The pinned V20 corpus has no such case. | WSCpuTest. | LOW |
+| `hand/idiv-w-m7-by-2` | `F7 FB` IDIV BX on DX:AX=`FFFFFFF9` (-7) by 2: AX=`FFFD`, DX=`FFFF`; remainder nonzero so ZF clear, AF PF SF cleared (`F002`). | Encoding: manual Table A-1. Range and zero rules: Sacred Tech Scroll and WSCpuTest facts, checked against the V20 corpus. Flags: WSCpuTest. | MEDIUM |
+| `hand/idiv-w-32767` | DX:AX=`0000FFFE` by 2: AX=`7FFF`, DX=`0000`, ZF set (`F042`). | Same. | MEDIUM |
+| `hand/idiv-w-m32767` | DX:AX=`FFFF0002` (-65534) by 2: AX=`8001`, DX=`0000`, ZF set (`F042`). | Same. | MEDIUM |
+| `hand/idiv-w-mem` | `F7 3E 00 02` IDIV word [0200], word 2 at DS:`0200`, DX:AX=`FFFFFFF9`: AX=`FFFD`, DX=`FFFF` (`F002`). | Same. | MEDIUM |
+| `hand/fault-idiv-w-32768` | DX:AX=`00010000` by 2: +32768, divide error. | Range rule: Sacred Tech Scroll. | MEDIUM |
+| `hand/fault-idiv-w-m32768` | DX:AX=`FFFF0000` by 2: -32768 faults. Unverified default: Sacred Tech Scroll only, the V20 corpus has no word case. | Sacred Tech Scroll only. | MEDIUM-LOW |
+| `hand/fault-idiv-w-m32769` | DX:AX=`FFFEFFFE` (-65538) by 2: -32769, divide error. | Range rule. | MEDIUM |
+| `hand/fault-idiv-w-min-by-m1` | DX:AX=`80000000` by `FFFF` (-1): +2147483648, divide error, no undefined behavior in the host. | Same. | MEDIUM |
+| `hand/fault-idiv-w-zero` | BX=0: divide error. | Same. | MEDIUM |
+| `hand/minzero-idiv-w` | DX:AX=`80000000` by a zero word divisor does not fault: DX=`0000`, AX=`8001`. Status flags hidden (mask `0700`). No V20 case. | WSCpuTest. | LOW |
 
 ### Sequences
 
@@ -142,6 +163,10 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/clock-div-b-reg` | `F6 F3` DIV BL costs 15 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-div-b-mem` | `F6 36 00 02` DIV byte [0200] costs 16 clocks. | Manual Table A-1. | HIGH |
 | `seq/div-error-ip` | `F6 F3` with BL=0: one step enters the handler at `5000:0300`; the stack holds the flags image, CS `1000` and IP `0102`; the step reports 25 clocks. Status flags hidden, as in `hand/fault-`. | Entry clocks: manual Table 5-1. Return address and the 25-clock cost for a divide error: assumption A4. | MEDIUM-LOW |
+| `seq/clock-idiv-b-reg` | `F6 FB` IDIV BL costs 17 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-idiv-b-mem` | `F6 3E 00 02` IDIV byte [0200] costs 18 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-idiv-w-reg` | `F7 FB` IDIV BX costs 24 clocks. | Manual Table A-1. | HIGH |
+| `seq/clock-idiv-w-mem` | `F7 3E 00 02` IDIV word [0200] costs 25 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-iret` | `CF` costs 10 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-into-clear` | `CE` with OF clear costs 6 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-into-taken` | `CE` with OF set costs 13 clocks. | Manual Table A-1. | HIGH |
@@ -201,6 +226,8 @@ LOW to MEDIUM; a hardware source that disagrees flips each in one place
 | OF after a shift or rotate whose count masks to zero | OF follows the same formula on the unchanged value and unchanged CF. | `hand/shl-count0-af-of`, `hand/shr-count0-af-of`, `hand/rol-count0-of`, `hand/shl-cl32-as-0` | WSCpuTest single source. | LOW to MEDIUM |
 | OF after a rotate whose count is zero, against the V20 | The V20 leaves OF unchanged at a rotate count of zero, so the V20 vectors ignore OF at that count only; the V30MZ rule above is held by the hand vector. | `hand/rol-count0-of` | The V20 differs; no V30MZ source beyond WSCpuTest. | LOW to MEDIUM |
 | Return address and clocks of a divide error from AAM with a zero base | The stacked IP is the address of the instruction after the two-byte AAM and the entry costs 25 clocks (the Table 5-1 entry cost). The pinned V20 corpus keeps only the `0A` base, WSCpuTest says only that AX is not modified, and the manual is silent. The six status flags in the stacked word are hidden. | `hand/aam-0`, `seq/aam-0-entry` | The next-instruction rule for divide errors (assumption A4); no V20 or hardware data. | LOW to MEDIUM |
+| IDIV word quotient -32768 | The quotient -32768 faults, like -128 for the byte form. The V20 corpus has one byte case and no word case; the word edge rests on the Sacred Tech Scroll alone. | `hand/fault-idiv-w-m32768` | Unverified default: Sacred Tech Scroll only. | MEDIUM-LOW |
+| IDIV of the minimum value by zero | `AX=8000h` by a zero byte divisor does not fault and gives `0081`; `DX:AX=80000000h` by a zero word divisor does not fault and gives `DX=0000 AX=8001`. Flags are hidden. | `hand/minzero-idiv-b`, `hand/minzero-idiv-w` | WSCpuTest only; the pinned V20 corpus has no such case. | LOW |
 
 ## Divide error entry
 

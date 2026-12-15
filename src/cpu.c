@@ -577,11 +577,23 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
             if (wide) r[DX] = (uint16_t)(product >> 16);
             awb_cpu_multiply_flags(cpu, overflow, op.field == 5 || m->sphinx);
             return op.mode == 3 ? 3 : 5;
-        } else if (op.field == 6 && !wide) {
-            /* DIV byte: the divisor is read before AX is written (DIV AL, DIV AH). */
-            uint8_t divisor = read_byte_operand(m, op);
-            if (awb_cpu_div8(cpu, divisor)) return divide_error(m);
-            return op.mode == 3 ? 15 : 16;
+        } else if (op.field == 7 || (op.field == 6 && !wide)) {
+            /* DIV and IDIV: the divisor is read before AX or DX is written
+             * (DIV AL, DIV AH, DIV DX overlap the dividend). */
+            bool fault;
+            unsigned clocks;
+            if (wide) {
+                fault = awb_cpu_idiv16(cpu, read_word_operand(m, op));
+                clocks = 24;
+            } else if (op.field == 7) {
+                fault = awb_cpu_idiv8(cpu, read_byte_operand(m, op));
+                clocks = 17;
+            } else {
+                fault = awb_cpu_div8(cpu, read_byte_operand(m, op));
+                clocks = 15;
+            }
+            if (fault) return divide_error(m);
+            return clocks + (op.mode == 3 ? 0 : 1);
         } else {
             return 0;
         }

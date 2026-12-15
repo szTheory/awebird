@@ -92,6 +92,45 @@ bool awb_cpu_div8(awb_cpu *cpu, uint8_t divisor)
     return false;
 }
 
+bool awb_cpu_idiv8(awb_cpu *cpu, uint8_t divisor)
+{
+    int64_t dividend = (int16_t)cpu->r[AX];
+    if (divisor == 0) {
+        /* The one zero divisor that does not fault: -32768 gives AX=0081 and
+         * leaves the flags alone (WSCpuTest, LOW; hand/minzero-idiv-b). */
+        if (cpu->r[AX] != 0x8000) return true;
+        cpu->r[AX] = 0x0081;
+        return false;
+    }
+    int64_t quotient = dividend / (int8_t)divisor; /* 64 bits: no INT_MIN / -1 trap */
+    int64_t remainder = dividend % (int8_t)divisor;
+    if (quotient > 127 || quotient < -127) return true; /* -128 faults too */
+    uint16_t cf_of = cpu->flags & (FLAG_CF | FLAG_OF);
+    uint8_t low = (uint8_t)quotient;
+    awb_cpu_logic_flags(cpu, low, 0x80); /* PF, SF, ZF from AL; AF cleared */
+    cpu->flags |= cf_of;
+    cpu->r[AX] = (uint16_t)(((uint8_t)remainder << 8) | low);
+    return false;
+}
+
+bool awb_cpu_idiv16(awb_cpu *cpu, uint16_t divisor)
+{
+    int64_t dividend = (int32_t)(((uint32_t)cpu->r[DX] << 16) | cpu->r[AX]);
+    if (divisor == 0) {
+        if (dividend != INT32_MIN) return true;
+        cpu->r[DX] = 0x0000;
+        cpu->r[AX] = 0x8001;
+        return false;
+    }
+    int64_t quotient = dividend / (int16_t)divisor;
+    int64_t remainder = dividend % (int16_t)divisor;
+    if (quotient > 32767 || quotient < -32767) return true; /* -32768 faults too */
+    cpu->r[AX] = (uint16_t)quotient;
+    cpu->r[DX] = (uint16_t)remainder;
+    divide_flags(cpu, remainder == 0 && (quotient & 1) != 0);
+    return false;
+}
+
 void awb_cpu_aad(awb_cpu *cpu, uint8_t base)
 {
     uint8_t product = (uint8_t)(((cpu->r[AX] >> 8) * base) & 0xff);
