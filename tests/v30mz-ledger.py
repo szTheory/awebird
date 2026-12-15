@@ -4,7 +4,7 @@ usage: v30mz-ledger.py README VECTORS_INC SEQUENCES_INC DIRECTORY
 
 Every row of the "## V20 differences" table must carry a source, a confidence
 word and at least one vector id, and every id must be quoted in a vector file.
-The directory may hold only its known files, and the license text must match
+The directory may hold only its known files (dotfiles such as .DS_Store are ignored), and the license text must match
 the SHA-256 the README states for it.
 """
 import hashlib
@@ -33,7 +33,7 @@ def ledger_rows(readme):
         if not line.startswith("|"):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if cells[0] in ("Form",) or set(cells[0]) <= {"-", " "}:
+        if cells[0] in ("Form",) or set(cells[0]) <= {"-", " ", ":"}:
             continue
         rows.append(cells)
     if not rows:
@@ -65,7 +65,7 @@ def check_rows(rows, known_ids):
 
 
 def check_directory(directory, readme):
-    names = {entry.name for entry in directory.iterdir()}
+    names = {entry.name for entry in directory.iterdir() if not entry.name.startswith(".")}  # OS metadata such as .DS_Store
     if names != FILES:
         extra, missing = sorted(names - FILES), sorted(FILES - names)
         fail("directory %s holds unexpected files %s and lacks %s" % (directory.name, extra, missing))
