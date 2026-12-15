@@ -297,7 +297,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
                                              awb_cpu_signed_value(fetch_byte(m), 0x80);
         int32_t product = awb_cpu_signed_value(read_word_operand(m, op), 0x8000) * immediate;
         r[op.field] = (uint16_t)product;
-        awb_cpu_multiply_flags(cpu, product < -32768 || product > 32767);
+        awb_cpu_multiply_flags(cpu, product < -32768 || product > 32767, true);
         return op.mode == 3 ? 3 : 5;
     }
     case 0x6a: /* PUSH sign-extended immediate byte. */
@@ -558,7 +558,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
             }
             r[AX] = (uint16_t)product;
             if (wide) r[DX] = (uint16_t)(product >> 16);
-            awb_cpu_multiply_flags(cpu, overflow);
+            awb_cpu_multiply_flags(cpu, overflow, op.field == 5 || m->sphinx);
             return op.mode == 3 ? 3 : 5;
         } else {
             return 0;

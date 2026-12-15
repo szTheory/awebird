@@ -65,6 +65,10 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/daa-cf-in` | AL=`00` with CF set becomes `60`: CF set, AF clear, OF clear, PF set (`F007`). | Same. | MEDIUM |
 | `hand/mulu-aswan` | MULU clears AF, PF and SF, and clears ZF on ASWAN. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/mulu-sphinx` | MULU clears AF, PF and SF, and sets ZF on SPHINX. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
+| `hand/mulu-ff-aswan`, `hand/mulu-ff-sphinx` | MUL BL on AL=`FF`, BL=`02` gives `01FE`; CF and OF set, AF PF SF cleared (input has every status flag set), ZF cleared on ASWAN (`F803`) and set on SPHINX (`F843`). | Encoding: manual. Flags and the model split: WSCpuTest ("allways cleared on ASWAN and allways set on SPHINX"), a single-source fact. | MEDIUM |
+| `hand/mulu-w-zero-low-aswan`, `hand/mulu-w-zero-low-sphinx` | MUL BX on `1000` times `0010` gives AX `0000`, DX `0001`; CF and OF set, ZF cleared on ASWAN although AX is zero and set on SPHINX. | Same. | MEDIUM |
+| `hand/imul-b-fits-*`, `hand/imul-b-overflow-*`, `hand/imul-w-fits-*` | IMUL clears AF, PF and SF and always sets ZF, on both console models (recorded once per model). CF and OF show whether the upper half is the sign extension of the lower half: `03*04` fits (`F042`), `80*02` gives `FF00` and does not (`F843`), `0003*FFFD` gives `FFFF:FFF7` and fits. | Encoding: manual. CF and OF: manual pp.27-28. Other flags: WSCpuTest. | MEDIUM |
+| `hand/imul-6b-fits`, `hand/imul-6b-overflow` | `6B C0 7F` (IMUL AX,AX,7Fh) of `0100` gives `7F00` with CF and OF clear and of `0200` gives `FE00` with CF and OF set. Only CF, OF, TF, IF and DF are compared (mask `0F01`): no source states SF, ZF, AF or PF for `69` and `6B`. | Encoding: manual. CF and OF: manual pp.27-28. | MEDIUM |
 | `hand/shl-cl2-of` | For a count above one, OF is CF xor the top bit of the result. All flags compared. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
 | `hand/shl-count0-af-of` | SHL AL,CL with CL=0, AL=`80`, AF set: SF set, CF kept, AF cleared, OF = CF xor top bit = 1 (`F882`). | Encoding: manual Table A-1. Count-zero rules: WSCpuTest, an unverified default. | LOW to MEDIUM |
 | `hand/shr-count0-af-of` | SHR AL,CL with CL=0, AL=`40`, CF and AF set: CF kept, AF cleared, OF = top bit xor next lower bit = 1 (`F803`). | Same. | LOW to MEDIUM |
@@ -129,7 +133,11 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/trap-rep-iteration` | With TF set, `F3 AA` and CX=3 run one iteration per step; the trap follows the first iteration with stacked IP `0100` (the first byte of the prefixed instruction), CX 2, 25 clocks. Held, unverified. | The research default; no source. | LOW, held, unverified |
 | `seq/rep-es8-movsb-irq` | `F3`, eight `26` bytes and `A4` with CX=2: an IRQ raised before step 2 enters with stacked IP `0100`, the first prefix byte, after one iteration; 32 clocks. Held, unverified. | ws-test-suite `rep_es8_movsb_irq` expectation (restated; hardware basis unstated). The manual limits restorable prefixes to three, so more than three is unverified. | LOW, held, unverified |
 
-DAS follows later in Phase 22 with the same rule. DAA takes 3 clocks in the core against 10 in manual Table A-1; the difference is kept so replay timing does not move.
+DAS follows later in Phase 22 with the same rule.
+
+### Clock differences kept for replay neutrality
+
+DAA takes 3 clocks in the core against 10 in manual Table A-1, and the MUL and IMUL memory forms take 5 against 4. They are kept so replay timing does not move.
 
 `INS` and `OUTS` (`6C` to `6F`) under a REP prefix stay pending until Phase 23; REP before them still reports unsupported.
 
@@ -229,8 +237,6 @@ removed with the fix.
 | Bug | Difference | Cases | Phase |
 | --- | --- | --- | --- |
 | B4 | PUSH SP stores SP from before the decrement | every case that runs `54`, or `FF /6` with SP | 23 |
-| B8 | MULU sets only CF and OF | `hand/mulu-aswan`, `hand/mulu-sphinx` | 22 |
 
-B6, the value of AF after a shift count of zero, is also mapped to Phase 22.
-It has no case yet: its only source is of low confidence and the count-zero
-cases mask that flag.
+B5, B7 and B8 are fixed. B6, the value of AF after a shift count of zero, is closed by
+the count-zero rule held as an unverified default (see "Unverified defaults, Phase 22").

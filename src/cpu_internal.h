@@ -81,7 +81,7 @@ uint16_t awb_cpu_add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,
 uint16_t awb_cpu_alu(awb_cpu *cpu, unsigned operation, uint16_t lhs, uint16_t rhs,
                      uint16_t sign);
 int32_t awb_cpu_signed_value(uint16_t value, unsigned sign);
-void awb_cpu_multiply_flags(awb_cpu *cpu, bool overflow);
+void awb_cpu_multiply_flags(awb_cpu *cpu, bool overflow, bool zero);
 /* operation is the ModRM reg field (not 6); returns the shifted value. */
 uint16_t awb_cpu_shift(awb_cpu *cpu, unsigned operation, bool word, uint16_t value,
                        unsigned count);

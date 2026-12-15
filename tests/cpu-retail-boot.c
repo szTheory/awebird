@@ -396,7 +396,10 @@ static void check_compiled_arithmetic(awb_machine *m)
     assert(awb_cpu_step(m) && m->cpu.r[AX] == 0x02a2 && (m->cpu.flags & 0x8d5) == 0x881);
     assert(awb_cpu_step(m) && m->cpu.r[BX] == 0x8000 && (m->cpu.flags & 0x801) == 0x801);
     assert(awb_cpu_step(m) && m->cpu.r[AX] == 0xa200 && m->cpu.r[DX] == 2);
-    assert((m->cpu.flags & 0x801) == 0x801 && m->cpu.ip == sizeof(code));
+    /* The retail-boot machine is the original console (sphinx false), so MUL
+     * clears ZF along with AF, PF and SF; DX is nonzero so CF and OF stay set. */
+    assert(!m->sphinx);
+    assert((m->cpu.flags & 0x8d5) == 0x801 && m->cpu.ip == sizeof(code));
 }
 
 static void check_indirect_far_control(awb_machine *m)

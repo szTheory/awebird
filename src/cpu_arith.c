@@ -65,10 +65,13 @@ int32_t awb_cpu_signed_value(uint16_t value, unsigned sign)
     return (int32_t)value - (value & sign ? (int32_t)sign * 2 : 0);
 }
 
-void awb_cpu_multiply_flags(awb_cpu *cpu, bool overflow)
+void awb_cpu_multiply_flags(awb_cpu *cpu, bool overflow, bool zero)
 {
-    cpu->flags &= (uint16_t)~(FLAG_CF | FLAG_OF);
+    /* CF and OF show a significant upper half; AF, PF and SF are cleared and ZF
+     * takes the value the caller names (console model for MUL, set for IMUL). */
+    cpu->flags &= (uint16_t)~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_PF | FLAG_SF | FLAG_ZF);
     if (overflow) cpu->flags |= FLAG_CF | FLAG_OF;
+    if (zero) cpu->flags |= FLAG_ZF;
 }
 
 uint16_t awb_cpu_shift(awb_cpu *cpu, unsigned operation, bool word, uint16_t value,

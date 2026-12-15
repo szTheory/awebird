@@ -713,7 +713,7 @@ static bool still_unsupported(awb_machine *machine, const cpu_vector *vector)
 /* The bug that explains why this vector fails today, or NULL. */
 static const char *pending_fix(const cpu_vector *vector)
 {
-    for (size_t i = 0; i < COUNT(pending_fixes); ++i)
+    for (size_t i = 0; pending_fixes[i].id; ++i)
         if (!strcmp(pending_fixes[i].id, vector->id)) return pending_fixes[i].bug;
     return under_b4_rule(decode_vector(vector)) ? "B4" : NULL;
 }
@@ -722,7 +722,7 @@ static const char *pending_fix(const cpu_vector *vector)
 static bool pending_fixes_name_vectors(void)
 {
     bool passed = true;
-    for (size_t i = 0; i < COUNT(pending_fixes); ++i) {
+    for (size_t i = 0; pending_fixes[i].id; ++i) {
         bool named = false;
         for (size_t v = 0; v < vector_count() && !named; ++v)
             named = !strcmp(pending_fixes[i].id, vector_at(v)->id);
@@ -742,8 +742,8 @@ static bool pending_fixes_name_vectors(void)
 }
 
 /* The one field a vector under a pending fix may differ in: B4 stores the old
- * SP, so only the stored byte is wrong; B5, B7 and B8 only get OF, AF, PF, SF
- * or ZF wrong, so only FLAGS differs. Any other failure is a regression. */
+ * SP, so only the stored byte is wrong; a flags-only bug (the closed B5, B7 and
+ * B8 were) differs in FLAGS alone. Any other failure is a regression. */
 static const char *pending_field(const char *bug)
 {
     return !strcmp(bug, "B4") ? "byte " : "FLAGS expected";

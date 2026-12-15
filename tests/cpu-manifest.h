@@ -206,8 +206,9 @@ static const struct {
     const char *id, *bug;
     int phase;
 } pending_fixes[] = {
-    {"hand/mulu-aswan", "B8", 22},   /* MULU leaves AF, PF, SF and ZF */
-    {"hand/mulu-sphinx", "B8", 22}
+    /* B5, B7 and B8 are closed. The terminating all-zero row stays so the table
+     * is never empty (an empty initializer is rejected in C17); loops stop at it. */
+    {0, 0, 0}
 };
 
 /* B4 (phase 23): PUSH SP stores the value before the decrement. The rule names
