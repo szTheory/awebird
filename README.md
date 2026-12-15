@@ -24,9 +24,9 @@ and requires the expected pixel assertion to reject it.
 
 The diagnostic uses a fixed 224 × 144 raster and 636 stereo sample frames at
 48 kHz per guest frame. One guest frame is 40,704 clocks at 3,072,000 Hz
-(4000/53 Hz). The CPU implements the diagnostic's instruction subset and
+(4000/53 Hz). The CPU implements every documented V30MZ instruction form and
 reports the failing opcode and address when it encounters an unsupported
-instruction. Hardware qualification is scoped to the observed guest behavior.
+form (the V20 extensions and undocumented opcodes). Hardware qualification is scoped to the observed guest behavior.
 Retail cartridges, Bandai firmware and host presentation require later
 qualification. [WonderSwan timing](https://ws.nesdev.org/wiki/Timing),
 [interrupts](https://ws.nesdev.org/wiki/Interrupts), [mapper](https://ws.nesdev.org/wiki/Mapper).
