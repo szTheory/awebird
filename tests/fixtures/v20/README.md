@@ -132,5 +132,6 @@ B6, the value of AF after a shift count of zero, is mapped to Phase 22 and has
 no case here: AF is ignored after a shift, and count-zero `/4 /5 /7` cases are
 excluded.
 
-Cases for forms still on the pending list in `tests/cpu-manifest.h` are kept.
-The test requires each to report unsupported until its pending entry is removed.
+Every selected case now runs against the core. Where the V30MZ behavior held
+here differs from the corpus, the difference is recorded in the `## V20 differences`
+ledger of the [vector README](../v30mz/README.md).

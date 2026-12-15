@@ -294,6 +294,23 @@ LOW to MEDIUM; a hardware source that disagrees flips each in one place
 | IDIV word quotient -32768 | The quotient -32768 faults, like -128 for the byte form. The V20 corpus has one byte case and no word case; the word edge rests on the Sacred Tech Scroll alone. | `hand/fault-idiv-w-m32768` | Unverified default: Sacred Tech Scroll only. | MEDIUM-LOW |
 | IDIV of the minimum value by zero | `AX=8000h` by a zero byte divisor does not fault and gives `0081`; `DX:AX=80000000h` by a zero word divisor does not fault and gives `DX=0000 AX=8001`. Flags are hidden. | `hand/minzero-idiv-b`, `hand/minzero-idiv-w` | WSCpuTest only; the pinned V20 corpus has no such case. | LOW |
 
+## Unverified defaults, Phase 23
+
+The instructions added in Phase 23 rest on the manual and on written arithmetic
+where no source settles a point. Each default below is held by the vectors
+named in the tables above and flips in one place if a hardware source disagrees.
+
+| Default | Source | Confidence |
+| --- | --- | --- |
+| `INS` and `OUTS` use the low byte of DX as the port, and the second port of a word form is taken in 8 bits, the rule `IN` and `OUT` with DX already use (`hand/ins-port-wrap`) | No source states it; same rule as `IN AX,DX` and `OUT DX,AX` | MEDIUM |
+| `F2` before `INS` and `OUTS` acts as `F3` (decision D2) | Decision; the manual lists only `REP INM` and `REP OUTM` | LOW |
+| An interrupted `REP INS` or `REP OUTS` restarts at the prefix and traps once per iteration, like the other string forms (`seq/rep-ins-irq`, `seq/rep-outs-irq`) | The string-form rule; no source for `INS` or `OUTS` | LOW |
+| The `ENTER` clock at a masked level above 31 uses the masked level (`seq/clock-enter-0`, `-1`, `-2`, `-31` pin the unmasked levels only) | No source states it | LOW |
+| `ENTER` masks its level to five bits above level 31 (`hand/enter-32`, `hand/enter-33`, `hand/enter-255`) | The manual's V30MZ and V30HL differences table alone; the V20 corpus stops at level 31 | MEDIUM-HIGH |
+| `D8` to `DF` consume the ModRM byte and the displacement, make no memory access and cost 1 clock (see "Unverified default, FPO1 memory forms") | Manual Table A-1 FPO1 row, the V20 corpus, WonderSwan CPU Test; residual risk: no V30MZ hardware datum for the memory form | MEDIUM |
+| `WAIT` is a one-byte no-op of 9 clocks (`seq/clock-wait`) | Manual Table A-1 and WonderSwan CPU Test; WSdev prints 10 | MEDIUM |
+| `REP INS` and `REP OUTS` cost the single-form clocks (6 and 7) for each iteration and 2 clocks for an empty repeat, like the other REP string forms | Manual Table A-1 for the single forms; the REP rule of the other string forms | LOW |
+
 ## Divide error entry
 
 A divide error (a zero divisor, or a quotient that does not fit) enters vector 0 like `INT 0`: flags, CS and IP are pushed, IF and TF are cleared, and the vector is read from `0000:0000`. The return address stacked is the instruction after the whole DIV or IDIV, including its operand bytes and any prefixes (`REP`, `LOCK` or a segment prefix before the DIV do not change that). Three sources agree with that rule: the V20 corpus (stacked addresses of faulting DIV and IDIV), the WonderSwan test suite (`rep_div_by_zero`, a fact restated here under the MIT notice kept in `LICENSE.ws-test-suite`) and WSCpuTest. The manual is silent. The entry costs 25 clocks (manual Table 5-1); whether the failing instruction's own clocks add to that is not stated, and 25 alone is held as an unverified default (assumption A4, MEDIUM-LOW). AX and DX are never modified by a fault.
@@ -381,7 +398,7 @@ gap, not a claim.
 
 ## Mutant tests
 
-Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `CMakeLists.txt` as `cpu_<name>_rejected`. The test passes only when the CPU test exits with status 1 and prints a message that matches the pattern, which names the opcode or the sequence id the mutant breaks. A group form (the `/n` of F6 and F7) is dropped or turned into a no-op by `AWB_MUTANT_DROP_SUB` and `AWB_MUTANT_NOP_SUB` with `AWB_MUTANT_SUB`, which pick the form by the ModRM reg field after any segment override, LOCK or REP prefix. A function-level mutant replaces one decision inside the core (an IDIV range edge or a BOUND compare rule): the three functions are renamed in a private copy of the arithmetic source and a wrapper in the shim takes the original name, so the renamed function is replaced in that executable only. The three earlier mutants of INC AX and OUT DX,AL (`cpu_drop_rejected`, `cpu_nop_rejected`, `cpu_skip_out_rejected`) are unchanged.
+Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `CMakeLists.txt` as `cpu_<name>_rejected`. The test passes only when the CPU test exits with status 1 and prints a message that matches the pattern, which names the opcode or the sequence id the mutant breaks. A group form (the `/n` of F6 and F7) is dropped or turned into a no-op by `AWB_MUTANT_DROP_SUB` and `AWB_MUTANT_NOP_SUB` with `AWB_MUTANT_SUB`, which pick the form by the ModRM reg field after any segment override, LOCK or REP prefix. A function-level mutant replaces one decision inside the core (an IDIV range edge or a BOUND compare rule): the three functions are renamed in a private copy of the arithmetic source and a wrapper in the shim takes the original name, so the renamed function is replaced in that executable only. The Phase 23 additions use a range macro pair for dropping or turning a run of first bytes into no-ops (`AWB_MUTANT_DROP_LO` with `AWB_MUTANT_DROP_HI`, and the same for NOP), post-step rewrites of the pushed or popped word (`AWB_MUTANT_PUSH_SP_OLD`, `AWB_MUTANT_POP_SP_INC_WINS`), a post-step change of IP for `WAIT` and for the D8 to DF displacement rule, and function-level wrappers for the ENTER level rule. The three earlier mutants of INC AX and OUT DX,AL (`cpu_drop_rejected`, `cpu_nop_rejected`, `cpu_skip_out_rejected`) are unchanged.
 
 | Test | Defect modelled | Definition | Pattern |
 | --- | --- | --- | --- |
@@ -490,7 +507,7 @@ Divide vectors: `hand/div-` and `hand/idiv-` success vectors hide CF and OF only
 `hand/minzero-` vectors hide the six status flags (mask `0700`). The divide
 sequences hide the same bits under this note.
 
-## Pending fixes
+## Fixes
 
 No fix is pending. The CPU test keeps no list of cases that fail for a known
 reason: every vector must pass, and a known bug is recorded here and fixed or
