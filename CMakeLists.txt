@@ -107,10 +107,14 @@ if(BUILD_TESTING)
       message(FATAL_ERROR "AWB_METIS_COLOR_FIRMWARE must contain the pinned stock Metis SPHINX build")
     endif()
     set(color_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-color.wsc")
-    add_custom_command(OUTPUT "${color_cart}"
+    set(color_sram_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-color-sram.wsc")
+    set(color_sram_other "${CMAKE_CURRENT_BINARY_DIR}/awebird-color-sram-other.wsc")
+    add_custom_command(OUTPUT "${color_cart}" "${color_sram_cart}" "${color_sram_other}"
       COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-color-diagnostic.py" "${color_cart}"
+      COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-color-diagnostic.py" "${color_sram_cart}" --sram
+      COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-color-diagnostic.py" "${color_sram_other}" --sram --second-identity
       DEPENDS tools/generate-color-diagnostic.py tools/wonderswan_rom.py VERBATIM)
-    add_custom_target(color_cartridge ALL DEPENDS "${color_cart}")
+    add_custom_target(color_cartridge ALL DEPENDS "${color_cart}" "${color_sram_cart}" "${color_sram_other}")
   endif()
 
   awb_machine_library(awebird_wrong_line)

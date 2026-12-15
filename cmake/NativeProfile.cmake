@@ -91,12 +91,13 @@ if(BUILD_TESTING)
       "-DFIRMWARE=${AWB_METIS_FIRMWARE}" "-DCART=${sram_cart}"
       -P "${PROJECT_SOURCE_DIR}/tests/native-cartridge-relocated.cmake")
   endif()
-  if(AWB_METIS_COLOR_FIRMWARE AND (AWB_METIS_FIRMWARE OR AWB_WONDERSNAKE_FIXTURE))
+  if(AWB_METIS_COLOR_FIRMWARE)
     add_test(NAME native_color_relocated COMMAND "${CMAKE_COMMAND}"
       "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}" "-DSOURCE=${PROJECT_SOURCE_DIR}"
       "-DCONFIG=$<CONFIG>" "-DPACKAGE_DIR=${package_dir}" "-DCC=${CMAKE_C_COMPILER}"
       "-DASWAN=${AWB_METIS_FIRMWARE}" "-DSPHINX=${AWB_METIS_COLOR_FIRMWARE}"
       "-DCART=${color_cart}" "-DSRAM_CART=${sram_cart}" "-DROM=${AWB_WONDERSNAKE_FIXTURE}"
+      "-DCOLOR_SRAM_CART=${color_sram_cart}" "-DCOLOR_SRAM_OTHER_CART=${color_sram_other}"
       "-DPYTHON=$<TARGET_FILE:Python3::Interpreter>"
       -P "${PROJECT_SOURCE_DIR}/tests/native-color-relocated.cmake")
   endif()

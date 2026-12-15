@@ -9,6 +9,7 @@ extern "C" {
 
 #define AWB_LF_CARTRIDGE_PROFILE "awebird-wonderswan-cartridge-v1"
 #define AWB_LF_COLOR_PROFILE "awebird-wonderswan-color-cartridge-v1"
+#define AWB_LF_COLOR_SRAM_PROFILE "awebird-wonderswan-color-sram-cartridge-v1"
 #define AWB_LF_CARTRIDGE_SRAM "awebird-cartridge-sram-v1"
 
 typedef struct awb_lf_cartridge_request_v1 {
