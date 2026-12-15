@@ -228,12 +228,13 @@ EEPROM, sound DMA and wider cartridge compatibility remain open.
 
 `ctest --test-dir build -R '^cpu_opcodes$'` runs the instruction vectors on a
 flat test bus. A coverage gate compares the core with a hand-written manifest
-of the documented V30MZ forms. It fails when a documented form that should run
-reports unsupported, when a form still listed as pending starts to run, and
-when a documented form that runs has no passing vector. A vector that waits on
-a known bug must fail in the one field that bug changes, and it does not count
-as a passing vector. PUSH SP is the one named exempt cell until that bug is
-fixed. The test prints the pending forms that remain. The vector set includes a curated, pinned subset
+of the documented V30MZ forms. It fails when a documented form reports
+unsupported, when a form is in none of the manifest lists, when a documented or
+accepted form that runs has no passing vector, when an expected-unsupported
+form runs, and when the number of documented, accepted or expected-unsupported
+forms moves from the values locked in the manifest. The expected-unsupported
+forms are listed with their reasons. No form waits on a fix and no vector is
+exempt from the count. The vector set includes a curated, pinned subset
 of [SingleStepTests/v20](https://github.com/SingleStepTests/v20), described in
 [its README](tests/fixtures/v20/README.md).
 
@@ -248,15 +249,19 @@ missing firmware image or fixture a configure error instead of a skipped test.
 The same test also runs sequence vectors: multi-step cases with IRQ lines,
 clock checks and a check of the raw stored flags word, described in
 [the vector README](tests/fixtures/v30mz/README.md). They cover the flag
-word, the interrupt entry, the inhibit windows and the single-step trap. The
-pending list now holds only forms that belong to later phases. `cpu_<name>_rejected`
+word, the interrupt entry, the inhibit windows and the single-step trap. `cpu_<name>_rejected`
 tests build the CPU with one defect each, such as a dropped or no-op opcode, an
 unfiltered POPF or IRET store, a closed inhibit window, a trap that is never
 taken or taken in the wrong order, or an HLT that wakes with interrupts
 disabled. Others change one rule of the arithmetic: the return address of a
 divide error, the OF of DAA, the AF and OF of a shift, or the ZF of MUL. Four more change a decision inside the core: IDIV accepting
 the quotient -128 or -32768 instead of raising the divide error, and BOUND
-comparing unsigned or treating equality with a bound as out of range. Each
+comparing unsigned or treating equality with a bound as out of range. The
+newest group covers the last instructions: a PUSH SP that stores the value from
+before the decrement, a POP SP where the incremented SP wins, an ENTER level
+masked to four bits or not masked, a D8 to DF decoder that stops after the
+ModRM byte, a WAIT that skips the next byte, and an unsupported first byte
+that runs as a no-op. Each
 must fail with a message that names the opcode, the group form or the vector.
 
 With pinned Metis configured, the build also generates `awebird-instructions.ws`.
@@ -300,9 +305,21 @@ This section is the release-notes record of the CPU changes in this phase.
   a prefix before it, and each clears IF and TF.
 - `IDIV` raises the divide error for a quotient of -128 (byte) or -32768
   (word); the word case is an unverified default.
-- The native profile `behavior_revision` stays 1, so `build_id` is the only
+- `PUSH SP`, through `54` or `FF /6`, now stores SP minus 2, the value after
+  the decrement. Earlier versions stored SP from before it, so a cartridge that
+  pushes SP sees a different word on the stack. `PUSHA` still stores the
+  original SP.
+- `POP r/m16`, `ENTER`, `INS` and `OUTS`, `82`, `WAIT` and the escapes `D8` to
+  `DF` now run. They were unsupported opcodes that stopped the machine. `REP`
+  repeats `INS` and `OUTS` one iteration per step, and `REPNE` before them
+  acts as `REP` by decision.
+- `D8` to `DF` consume their ModRM byte and any displacement and change no
+  register, flag or memory. `ENTER` uses only the low five bits of its level.
+- The native profile IDs, profile revisions and media rules are unchanged. The
+  native profile `behavior_revision` stays 1, so `build_id` is the only
   signal of these changes. A consumer that keys on `behavior_revision` alone
-  cannot see them.
+  cannot see them. Sources and confidence for each default are in
+  [the vector README](tests/fixtures/v30mz/README.md).
 
 ## License
 
