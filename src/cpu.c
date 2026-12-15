@@ -543,6 +543,18 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         r[AX] = r[opcode & 7u];
         r[opcode & 7u] = word;
         return 3;
+    case 0x98: /* CBW */
+        r[AX] = (uint16_t)((r[AX] & 0xffu) | (r[AX] & 0x80u ? 0xff00u : 0u));
+        return 1;
+    case 0x99: /* CWD */
+        r[DX] = r[AX] & 0x8000u ? 0xffffu : 0u;
+        return 1;
+    case 0x9e: /* SAHF: only SF, ZF, AF, PF and CF come from AH. */
+        cpu->flags = (uint16_t)((cpu->flags & ~0x00d5u) | (reg_byte(cpu, 4) & 0xd5u));
+        return 4;
+    case 0x9f: /* LAHF: bit 1 reads as one, bits 3 and 5 as zero. */
+        set_reg_byte(cpu, 4, (uint8_t)((cpu->flags & 0xd5u) | 0x02u));
+        return 2;
     case 0xa0:
         address = fetch_word(m);
         set_reg_byte(cpu, 0, awb_read(m, physical(data_segment, address)));
@@ -599,6 +611,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         if (!shift(m, op, (opcode & 1) != 0, byte)) return 0;
         if (opcode == 0xd0 || opcode == 0xd1) return op.mode == 3 ? 1 : 3;
         return op.mode == 3 ? 3 : 5;
+    case 0xd7: /* XLAT */
+        set_reg_byte(cpu, 0, awb_read(m, physical(data_segment,
+                     (uint16_t)(r[BX] + reg_byte(cpu, 0)))));
+        return 5;
     case 0xe0: case 0xe1: case 0xe2: case 0xe3: { /* LOOPcc, LOOP, JCXZ */
         byte = fetch_byte(m);
         bool take = opcode == 0xe3 ? r[CX] == 0 : --r[CX] != 0;
@@ -612,7 +628,8 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0xe4: byte = fetch_byte(m); set_reg_byte(cpu, 0, awb_in(m, byte)); return 6;
     case 0xe5:
         byte = fetch_byte(m);
-        r[AX] = (uint16_t)(awb_in(m, byte) | (awb_in(m, (uint8_t)(byte + 1)) << 8));
+        value = awb_in(m, byte); /* The low port first: operands of | are unsequenced. */
+        r[AX] = (uint16_t)(value | (awb_in(m, (uint8_t)(byte + 1)) << 8));
         return 6;
     case 0xe6: byte = fetch_byte(m); awb_out(m, byte, reg_byte(cpu, 0)); return 6;
     case 0xe7: byte = fetch_byte(m); out_word(m, byte, r[AX]); return 6;
@@ -637,6 +654,12 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         return opcode == 0x9a ? 10 : 7;
     case 0xeb: byte = fetch_byte(m); jump_relative(cpu, byte); return 4;
     case 0xec: set_reg_byte(cpu, 0, awb_in(m, (uint8_t)r[DX])); return 6;
+    case 0xed: /* IN AX,DX reads the port in DL, then the next port. */
+        byte = (uint8_t)r[DX];
+        value = awb_in(m, byte);
+        word = awb_in(m, (uint8_t)(byte + 1));
+        r[AX] = (uint16_t)(value | (word << 8));
+        return 6;
     case 0xee: awb_out(m, (uint8_t)r[DX], reg_byte(cpu, 0)); return 6;
     case 0xef: out_word(m, (uint8_t)r[DX], r[AX]); return 6;
     case 0xf4: cpu->halted = true; return 1;
@@ -678,6 +701,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         return op.mode == 3 ? 2 : 5;
     }
     case 0xf8: cpu->flags &= (uint16_t)~FLAG_CF; return 4;
+    case 0xf9: cpu->flags |= FLAG_CF; return 4;
     case 0xfa: cpu->flags &= (uint16_t)~FLAG_IF; return 4;
     case 0xfb: cpu->flags |= FLAG_IF; cpu->interrupt_inhibit = true; return 4;
     case 0xfc: cpu->flags &= (uint16_t)~FLAG_DF; return 2;

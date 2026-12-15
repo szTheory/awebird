@@ -187,16 +187,12 @@ static const struct {
     {0x6c, 0x6f, 0, "block I/O"},
     {0x82, 0x82, 0, "byte immediate group alias"},
     {0x8f, 0x8f, 0, "POP r/m16"},
-    {0x98, 0x99, 0, "sign extension"},
-    {0x9b, 0x9f, 0, "POLL and PSW transfers"},
+    {0x9b, 0x9d, 0, "POLL, PUSH PSW and POP PSW"},
     {0xc8, 0xc8, 0, "PREPARE"},
     {0xcc, 0xce, 0, "software interrupts"},
     {0xd4, 0xd5, 0, "BCD multiply and divide adjusts"},
-    {0xd7, 0xd7, 0, "TRANS"},
     {0xd8, 0xdf, 0, "FPO1"},
-    {0xed, 0xed, 0, "IN AW,DW"},
     {0xf0, 0xf0, 0, "BUSLOCK prefix"},
-    {0xf9, 0xf9, 0, "SET1 CY"},
     {0xf6, 0xf7, 0xc0, "DIVU and DIV"}
 };
 

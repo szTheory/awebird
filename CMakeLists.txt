@@ -158,7 +158,7 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
     # One PASS row per instruction. The broken cart inverts one row's expectation.
     set(instructions_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions.ws")
     set(instructions_broken "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions-broken.ws")
-    set(instructions_broken_row cmc)
+    set(instructions_broken_row xlat)
     add_custom_command(OUTPUT "${instructions_cart}" "${instructions_broken}"
       COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-instructions.py"
         "${instructions_cart}"

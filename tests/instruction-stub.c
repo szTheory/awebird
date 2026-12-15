@@ -16,8 +16,7 @@
     } while (0)
 
 /* Screen order is fixed by tools/generate-instructions.py. */
-static const char *const rows[] = {"cmc"};
-static const unsigned positions[] = {3};
+static const char *const rows[] = {"cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx"};
 enum { ROWS = sizeof(rows) / sizeof(rows[0]), RUN_FRAMES = 24, STATUS_X = 128 };
 
 typedef enum { PASSED, FAILED, NOT_RUN } row_status;
@@ -93,7 +92,7 @@ static int check_rows(const uint8_t *pixels, const char *broken_row)
     int failures = 0;
     for (unsigned i = 0; i < ROWS; ++i) {
         row_status wanted = broken_row && !strcmp(rows[i], broken_row) ? FAILED : PASSED;
-        row_status actual = read_row(pixels, positions[i]);
+        row_status actual = read_row(pixels, i);
         if (actual != wanted) {
             fprintf(stderr, "instructions_metis: row %s expected %s got %s\n", rows[i],
                     status_names[wanted], status_names[actual]);
@@ -128,7 +127,7 @@ static void capture(const char *directory, const char *commit, const char *binar
             commit, binary_sha, firmware_sha, cart_sha, frame_sha);
     for (unsigned i = 0; i < ROWS; ++i)
         fprintf(file, "%s\n    \"%s\": \"%s\"", i ? "," : "", rows[i],
-                status_names[read_row(pixels, positions[i])]);
+                status_names[read_row(pixels, i)]);
     fprintf(file, "\n  }\n}\n");
     CHECK(!ferror(file) && fclose(file) == 0);
 }

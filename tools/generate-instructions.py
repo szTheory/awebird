@@ -36,7 +36,7 @@ REVERSED = 1 << 9  # Palette 1.
 ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx")
 
 # Short jumps, taken on the named condition. Flipping bit 0 inverts one.
-JC, JNC, JNZ = 0x72, 0x73, 0x75
+JO, JNO, JC, JNC, JZ, JNZ, JS, JNS, JP, JNP = 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x78, 0x79, 0x7A, 0x7B
 
 
 class Row(Program):
@@ -45,6 +45,7 @@ class Row(Program):
     def __init__(self):
         super().__init__()
         self.failures = []
+        self.table_patches = []
         self.wrong = False
 
     def fail_if(self, condition):
@@ -53,6 +54,30 @@ class Row(Program):
             self.wrong = False
         self.emit(condition, 0)  # rel8, patched when the row ends
         self.failures.append(len(self.code) - 1)
+
+    def expected(self, value, mask):
+        """An expected value; the row's first expectation is inverted when it is the wrong one."""
+        if self.wrong:
+            value ^= mask
+            self.wrong = False
+        return value
+
+    def require_al(self, value):
+        self.emit(0x3C, self.expected(value, 0xFF))  # cmp al, value
+        self.fail_if(JNZ)
+
+    def require_ah(self, value):
+        self.emit(0x80, 0xFC, self.expected(value, 0xFF))  # cmp ah, value
+        self.fail_if(JNZ)
+
+    def require_ax(self, value):
+        self.word(0x3D, self.expected(value, 0xFFFF))  # cmp ax, value
+        self.fail_if(JNZ)
+
+    def require_dx(self, value):
+        value = self.expected(value, 0xFFFF)
+        self.emit(0x81, 0xFA, value & 0xFF, value >> 8)  # cmp dx, value
+        self.fail_if(JNZ)
 
     def jump_forward(self, opcode):
         self.emit(opcode, 0)
@@ -82,6 +107,33 @@ class Row(Program):
         self.land(done)
 
 
+def check_cbw(p):
+    p.ax(0x1280)
+    p.emit(0x98)  # cbw
+    p.require_ax(0xFF80)
+    p.ax(0xFF7F)
+    p.emit(0x98)
+    p.require_ax(0x007F)
+
+
+def check_cwd(p):
+    p.word(0xBA, 0x1234)  # mov dx, 0x1234
+    p.ax(0x8000)
+    p.emit(0x99)  # cwd
+    p.require_dx(0xFFFF)
+    p.ax(0x7FFF)
+    p.emit(0x99)
+    p.require_dx(0x0000)
+
+
+def check_xlat(p):
+    p.word(0xBB, 0)  # mov bx, table offset, patched after the program
+    p.table_patches.append(len(p.code) - 2)
+    for index, wanted in ((0x00, 0xFF), (0xFF, 0x00), (0x80, 0x7F)):
+        p.emit(0xB0, index, 0x2E, 0xD7)  # mov al, index; cs: xlat
+        p.require_al(wanted)
+
+
 def check_cmc(p):
     p.emit(0xF8, 0xF5)  # clc; cmc
     p.fail_if(JNC)
@@ -89,7 +141,41 @@ def check_cmc(p):
     p.fail_if(JC)
 
 
-CHECKS = {"cmc": check_cmc}
+def check_stc(p):
+    p.emit(0xF8, 0xF9)  # clc; stc
+    p.fail_if(JNC)
+
+
+def check_sahf(p):
+    p.emit(0xB0, 0x7F, 0x04, 0x01)  # mov al, 7f; add al, 1 sets OF
+    p.emit(0xB4, 0xD5, 0x9E)  # mov ah, d5; sahf
+    for condition in (JNC, JNZ, JNS, JNP, JNO):
+        p.fail_if(condition)
+    p.emit(0xB4, 0x00, 0x9E)  # mov ah, 0; sahf
+    for condition in (JC, JZ, JS, JP, JNO):  # OF is not part of AH
+        p.fail_if(condition)
+
+
+def check_lahf(p):
+    p.emit(0xB4, 0xD5, 0x9E, 0x9F)  # mov ah, d5; sahf; lahf
+    p.require_ah(0xD7)
+    p.emit(0xB4, 0x00, 0x9E, 0x9F)
+    p.require_ah(0x02)
+
+
+def check_in_ax_dx(p):
+    p.out(0x12, 0x5A)  # screen 2 scroll, and screen 2 stays off
+    p.out(0x13, 0xA5)
+    p.word(0xBA, 0x0012)  # mov dx, 0x12
+    p.ax(0)
+    p.emit(0xED)  # in ax, dx
+    p.require_ax(0xA55A)
+
+
+CHECKS = {
+    "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
+    "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
+}
 
 
 def make_rom(wrong_row=None):
@@ -118,13 +204,16 @@ def make_rom(wrong_row=None):
         p.out(port, value)
 
     for name in ORDER:
-        if name in CHECKS:
-            p.wrong = name == wrong_row
-            p.report(name, CHECKS[name])
-            assert not p.wrong, name + " has no expectation to invert"
+        p.wrong = name == wrong_row
+        p.report(name, CHECKS[name])
+        assert not p.wrong, name + " has no expectation to invert"
 
     p.out(0x00, 1)
     p.emit(0xEB, 0xFE)  # jmp to itself, interrupts off
+    table = p.offset  # XLAT reads table[i] = 255 - i through a CS: override
+    p.emit(*(255 - i for i in range(256)))
+    for at in p.table_patches:
+        p.code[at], p.code[at + 1] = table & 0xFF, table >> 8
     return cartridge(p, b"AWBINSN1")
 
 
