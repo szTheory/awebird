@@ -416,6 +416,12 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         case 3: cpu->ds = word; return 2;
         default: return 0;
         }
+    case 0x8f: /* POP r/m16 (/0): the pop, and its SP increment, come before the write. */
+        op = decode(m, segment_override);
+        if (op.field != 0) return 0;
+        word = pop(m);
+        write_word_operand(m, op, word);
+        return op.mode == 3 ? 1 : 3;
     case 0x90: return 3;
     case 0x91: case 0x92: case 0x93: case 0x94: case 0x95: case 0x96: case 0x97:
         word = r[AX];

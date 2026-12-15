@@ -182,7 +182,6 @@ static const struct {
 } pending_rows[] = {
     {0x6c, 0x6f, 0, "block I/O"},
     {0x82, 0x82, 0, "byte immediate group alias"},
-    {0x8f, 0x8f, 0, "POP r/m16"},
     {0x9b, 0x9b, 0, "POLL"},
     {0xc8, 0xc8, 0, "PREPARE"},
     {0xd8, 0xdf, 0, "FPO1"}
