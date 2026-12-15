@@ -162,6 +162,12 @@ if(BUILD_TESTING)
   awb_cpu_mutant(drop_f7_7 "AWB_MUTANT_DROP_SUB=0xf7;AWB_MUTANT_SUB=7"
     "opcode F7 /7 (reg|mem): documented form reports unsupported")
   awb_cpu_mutant(nop_f7_7 "AWB_MUTANT_NOP_SUB=0xf7;AWB_MUTANT_SUB=7" "hand/idiv-w-m7-by-2: ")
+  # Arithmetic behavior mutants: wrong state after the real step, each caught by a named vector.
+  awb_cpu_mutant(div_error_ip_early AWB_MUTANT_DIV_ERROR_IP_EARLY "seq/div-error-ip: ")
+  awb_cpu_mutant(daa_of_cleared AWB_MUTANT_DAA_OF_CLEARED "hand/daa-7a-of: ")
+  awb_cpu_mutant(shift_af_count0 AWB_MUTANT_SHIFT_AF_COUNT0 "hand/shl-count0-af-of: ")
+  awb_cpu_mutant(shift_of_count1_only AWB_MUTANT_SHIFT_OF_COUNT1_ONLY "hand/shl-cl2-of: ")
+  awb_cpu_mutant(mulu_zf_fixed AWB_MUTANT_MULU_ZF_FIXED "hand/mulu-ff-sphinx: ")
 
   # expect-failure refuses arguments that a CMake list would split or drop.
   foreach(bad empty semicolon)

@@ -253,13 +253,16 @@ pending list now holds only forms that belong to later phases. `cpu_<name>_rejec
 tests build the CPU with one defect each, such as a dropped or no-op opcode, an
 unfiltered POPF or IRET store, a closed inhibit window, a trap that is never
 taken or taken in the wrong order, or an HLT that wakes with interrupts
-disabled. Each must fail with a message that names the opcode or the sequence.
+disabled. Others change one rule of the arithmetic: the return address of a
+divide error, the OF of DAA, the AF and OF of a shift, or the ZF of MUL. Each
+must fail with a message that names the opcode, the group form or the vector.
 
 With pinned Metis configured, the build also generates `awebird-instructions.ws`.
-It is a boot stub that runs sixteen instructions or behaviors: `CBW`, `CWD`,
+It is a boot stub that runs twenty-five instructions or behaviors: `CBW`, `CWD`,
 `XLAT`, `CMC`, `STC`, `SAHF`, `LAHF`, `IN AX,DX`, `INT3`, `PUSHF`, `POPF`,
-`INT n`, `INTO`, `REP` before a non-string instruction, `LOCK` and the
-single-step trap. It draws one PASS or FAIL row for each. `instructions_metis`
+`INT n`, `INTO`, `REP` before a non-string instruction, `LOCK`, the
+single-step trap, `DAS`, `AAA`, `AAS`, `AAM`, `AAD`, `DIV`, `IDIV`, the divide
+error entry and `BOUND`. It draws one PASS or FAIL row for each. `instructions_metis`
 boots it through the public API, and `libretro_instructions` boots it through
 the libretro core. Both also boot a second cartridge with one wrong
 expectation and require FAIL on exactly that row. The hosts are a headless
@@ -281,6 +284,20 @@ This section is the release-notes record of the CPU changes in this phase.
   that set it is followed by vector 1.
 - `HLT` with interrupts disabled keeps its behavior. The open question is
   recorded in [the vector README](tests/fixtures/v30mz/README.md).
+- Shifts and rotates now set OF by the rule for their kind at every count, not
+  only for a count of one, and shifts clear AF, also at a masked count of zero
+  (an unverified default for the count-zero cases).
+- `DAA` now takes AF, CF and OF from the original AL and flags: with AL at 7A
+  it leaves AL at 80 with OF set.
+- `MUL` clears AF, PF and SF and sets ZF only on the Color model; `IMUL` sets ZF
+  on both models.
+- `DAS`, `AAA`, `AAS`, `AAM`, `AAD`, `DIV`, `IDIV` and `BOUND` now run. They
+  were unsupported opcodes that stopped the machine.
+- A divide error enters vector 0, and a `BOUND` operand outside its bounds
+  enters vector 5. Each stacks the address of the instruction after it, not of
+  a prefix before it, and each clears IF and TF.
+- `IDIV` raises the divide error for a quotient of -128 (byte) or -32768
+  (word); the word case is an unverified default.
 - The native profile `behavior_revision` stays 1, so `build_id` is the only
   signal of these changes. A consumer that keys on `behavior_revision` alone
   cannot see them.

@@ -25,7 +25,16 @@
  *   AWB_MUTANT_TRAP_FIRST         a pending trap is taken ahead of an acceptable IRQ
  *   AWB_MUTANT_HLT_WAKE           an IRQ line wakes HLT even with IF clear
  *   AWB_MUTANT_POPF_WHOLE         POPF stores the whole popped word
- *   AWB_MUTANT_IRET_WHOLE         IRET stores the whole popped flags word */
+ *   AWB_MUTANT_IRET_WHOLE         IRET stores the whole popped flags word
+ * Arithmetic behavior mutants, applied after the real step to the instruction that ran
+ * (found after its prefixes, with its ModRM reg field and the state taken before it):
+ *   AWB_MUTANT_DIV_ERROR_IP_EARLY a divide error (DIV, IDIV, AAM) stacks IP one byte early
+ *   AWB_MUTANT_DAA_OF_CLEARED     DAA clears OF
+ *   AWB_MUTANT_SHIFT_AF_COUNT0    a shift by one of D0 to D3 with a masked count of zero
+ *                                 restores the AF it had before
+ *   AWB_MUTANT_SHIFT_OF_COUNT1_ONLY  OF is set only for a count of one: any other count
+ *                                 of D0 to D3 restores the OF it had before
+ *   AWB_MUTANT_MULU_ZF_FIXED      MUL (F6 /4, F7 /4) leaves ZF clear on both models */
 
 #include "cpu_internal.h"
 
@@ -36,7 +45,6 @@ unsigned awb_cpu_step(awb_machine *machine)
     awb_cpu *cpu = &machine->cpu;
     uint8_t opcode = awb_read(machine, ((uint32_t)cpu->cs << 4) + cpu->ip);
     (void)opcode;
-#if defined(AWB_MUTANT_DROP_SUB) || defined(AWB_MUTANT_NOP_SUB)
     unsigned prefixes = 0;
     uint8_t group_opcode = opcode;
     while (prefixes < 4 && (group_opcode == 0x26 || group_opcode == 0x2e || group_opcode == 0x36 ||
@@ -47,7 +55,7 @@ unsigned awb_cpu_step(awb_machine *machine)
     }
     unsigned group_sub = (awb_read(machine, ((uint32_t)cpu->cs << 4) +
                                                 (uint16_t)(cpu->ip + prefixes + 1)) >> 3) & 7;
-#endif
+    (void)group_opcode; (void)group_sub;
 #ifdef AWB_MUTANT_DROP_SUB
     if (group_opcode == AWB_MUTANT_DROP_SUB && group_sub == AWB_MUTANT_SUB) return 0;
 #endif
@@ -96,12 +104,15 @@ unsigned awb_cpu_step(awb_machine *machine)
     uint16_t sp_before = cpu->r[SP];
     uint16_t ip_before = cpu->ip;
     uint16_t popped = 0;
+    uint16_t flags_before = cpu->flags;
+    uint8_t cl_before = (uint8_t)cpu->r[CX];
 #if defined(AWB_MUTANT_POPF_WHOLE)
     popped = read_word(machine, cpu->ss, cpu->r[SP]);
 #elif defined(AWB_MUTANT_IRET_WHOLE)
     popped = read_word(machine, cpu->ss, (uint16_t)(cpu->r[SP] + 4));
 #endif
     (void)executes; (void)tf_before; (void)sp_before; (void)ip_before; (void)popped;
+    (void)flags_before; (void)cl_before;
 
     unsigned clocks = awb_cpu_step_real(machine);
 
@@ -130,6 +141,30 @@ unsigned awb_cpu_step(awb_machine *machine)
 #endif
 #ifdef AWB_MUTANT_IRET_WHOLE
     if (executes && opcode == 0xcf && cpu->r[SP] == (uint16_t)(sp_before + 6)) cpu->flags = popped;
+#endif
+#ifdef AWB_MUTANT_DIV_ERROR_IP_EARLY
+    if (executes && (((group_opcode == 0xf6 || group_opcode == 0xf7) && (group_sub == 6 || group_sub == 7)) ||
+                     group_opcode == 0xd4) &&
+        cpu->r[SP] == (uint16_t)(sp_before - 6) &&
+        cpu->cs == read_word(machine, 0, 2) && cpu->ip == read_word(machine, 0, 0))
+        write_word(machine, cpu->ss, cpu->r[SP], (uint16_t)(read_word(machine, cpu->ss, cpu->r[SP]) - 1));
+#endif
+#ifdef AWB_MUTANT_DAA_OF_CLEARED
+    if (executes && group_opcode == 0x27) cpu->flags = (uint16_t)(cpu->flags & ~FLAG_OF);
+#endif
+#ifdef AWB_MUTANT_SHIFT_AF_COUNT0
+    if (executes && group_opcode >= 0xd0 && group_opcode <= 0xd3 &&
+        ((group_opcode < 0xd2 ? 1 : (cl_before & 31)) == 0))
+        cpu->flags = (uint16_t)((cpu->flags & ~FLAG_AF) | (flags_before & FLAG_AF));
+#endif
+#ifdef AWB_MUTANT_SHIFT_OF_COUNT1_ONLY
+    if (executes && group_opcode >= 0xd0 && group_opcode <= 0xd3 &&
+        ((group_opcode < 0xd2 ? 1 : (cl_before & 31)) != 1))
+        cpu->flags = (uint16_t)((cpu->flags & ~FLAG_OF) | (flags_before & FLAG_OF));
+#endif
+#ifdef AWB_MUTANT_MULU_ZF_FIXED
+    if (executes && (group_opcode == 0xf6 || group_opcode == 0xf7) && group_sub == 4)
+        cpu->flags = (uint16_t)(cpu->flags & ~FLAG_ZF);
 #endif
     return clocks;
 }

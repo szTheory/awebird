@@ -357,6 +357,11 @@ Each row is a build of `tests/cpu-mutant.c` carrying one defect, registered in `
 | `cpu_nop_f7_6_rejected` | DIV word (F7 /6) does nothing | `AWB_MUTANT_NOP_SUB=0xf7`, `AWB_MUTANT_SUB=6` | `hand/div-w-rem:` |
 | `cpu_drop_f7_7_rejected` | IDIV word (F7 /7) is not implemented | `AWB_MUTANT_DROP_SUB=0xf7`, `AWB_MUTANT_SUB=7` | `opcode F7 /7 (reg|mem): documented form reports unsupported` |
 | `cpu_nop_f7_7_rejected` | IDIV word (F7 /7) does nothing | `AWB_MUTANT_NOP_SUB=0xf7`, `AWB_MUTANT_SUB=7` | `hand/idiv-w-m7-by-2:` |
+| `cpu_div_error_ip_early_rejected` | a divide error stacks the address one byte early | `AWB_MUTANT_DIV_ERROR_IP_EARLY` | `seq/div-error-ip:` |
+| `cpu_daa_of_cleared_rejected` | DAA clears OF | `AWB_MUTANT_DAA_OF_CLEARED` | `hand/daa-7a-of:` |
+| `cpu_shift_af_count0_rejected` | a shift restores AF at a masked count of zero | `AWB_MUTANT_SHIFT_AF_COUNT0` | `hand/shl-count0-af-of:` |
+| `cpu_shift_of_count1_only_rejected` | a shift sets OF only for a count of one | `AWB_MUTANT_SHIFT_OF_COUNT1_ONLY` | `hand/shl-cl2-of:` |
+| `cpu_mulu_zf_fixed_rejected` | MUL leaves ZF clear on both console models | `AWB_MUTANT_MULU_ZF_FIXED` | `hand/mulu-ff-sphinx:` |
 
 The persistent mutants cover the new opcodes, the writable-flag filter of POPF and IRET (the only checks that see an unfiltered store, because the V20 vectors, the PUSHF image and the flag comparison all mask it), the trap, each inhibit window, the trap order and the HLT pin. Defects of INT n operand order, INTO with OF clear, the CX count of an ignored REP, the LOCK clock, the PUSHF image and the IRQ entry image were each shown to fail the CPU test in a scratch copy and are caught by the hand vectors and sequences named in their messages.
 
