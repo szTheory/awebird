@@ -90,6 +90,18 @@ if(BUILD_TESTING)
     "-DPATTERN=hand/out-dx-al: port access count expected 0001, got 0000"
     -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- $<TARGET_FILE:awebird-cpu-skip-out>)
 
+  # expect-failure refuses arguments that a CMake list would split or drop.
+  foreach(bad empty semicolon)
+    set(bad_argument "")
+    if(bad STREQUAL "semicolon")
+      set(bad_argument "a\\;b")
+    endif()
+    add_test(NAME expect_failure_rejects_${bad}_argument COMMAND "${CMAKE_COMMAND}" -DPATTERN=x
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" -- "${CMAKE_COMMAND}" "${bad_argument}")
+    set_tests_properties(expect_failure_rejects_${bad}_argument PROPERTIES
+      PASS_REGULAR_EXPRESSION "may not be empty or contain a semicolon")
+  endforeach()
+
   # The vendored V20 data stays licensed, within its size budget and accounted for.
   add_test(NAME vector_budget COMMAND Python3::Interpreter -B -c [==[
 import pathlib
