@@ -247,3 +247,12 @@ bool awb_cpu_bound_fault(int16_t value, int16_t lower, int16_t upper)
 {
     return value < lower || value > upper;
 }
+
+/* ENTER nesting level: only the lower five bits of the second operand are valid
+ * (V30MZ manual, the V30MZ versus V30HL table), so 32, 33 and 255 act as 0, 1 and
+ * 31. The V20 hardware corpus stops at level 31, so levels above it rest on the
+ * manual alone (MEDIUM-HIGH). No bus access. */
+unsigned awb_cpu_enter_level(uint8_t operand)
+{
+    return operand & 31u;
+}

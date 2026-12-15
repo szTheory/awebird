@@ -97,6 +97,8 @@ bool awb_cpu_idiv8(awb_cpu *cpu, uint8_t divisor);
 bool awb_cpu_idiv16(awb_cpu *cpu, uint16_t divisor);
 /* BOUND: true when the signed value lies outside [lower, upper]; no other effect. */
 bool awb_cpu_bound_fault(int16_t value, int16_t lower, int16_t upper);
+/* ENTER level: the second operand AND 31. */
+unsigned awb_cpu_enter_level(uint8_t operand);
 /* AAD: AL = AL + AH * base through the 8-bit add (its flags), AH = 0. */
 void awb_cpu_aad(awb_cpu *cpu, uint8_t base);
 uint16_t awb_cpu_add_sub(awb_cpu *cpu, uint16_t a, uint16_t b, uint16_t sign,

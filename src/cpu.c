@@ -477,6 +477,22 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         if (opcode == 0xc6) write_byte_operand(m, op, fetch_byte(m));
         else write_word_operand(m, op, fetch_word(m));
         return 1;
+    case 0xc8: { /* ENTER (PREPARE): size imm16, then nesting level imm8 */
+        uint16_t size = fetch_word(m);
+        unsigned level = awb_cpu_enter_level(fetch_byte(m));
+        push(m, r[BP]);
+        uint16_t frame = r[SP];
+        if (level > 0) {
+            for (unsigned i = 1; i < level; ++i) {
+                r[BP] = (uint16_t)(r[BP] - 2);
+                push(m, read_word(m, cpu->ss, r[BP]));
+            }
+            push(m, frame);
+        }
+        r[BP] = frame;
+        r[SP] = (uint16_t)(r[SP] - size);
+        return level == 0 ? 8 : level == 1 ? 14 : 15 + 4 * level;
+    }
     case 0xc9: /* LEAVE */
         r[SP] = r[BP];
         r[BP] = pop(m);
