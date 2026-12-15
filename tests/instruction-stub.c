@@ -19,7 +19,7 @@
 static const char *const rows[] = {"cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
                                      "das", "aaa", "aas", "aam", "aad",
                                      "div", "idiv", "div-err", "bound",
-                                     "push-sp"};
+                                     "push-sp", "pop-rm", "enter", "ins", "outs"};
 enum { ROWS = sizeof(rows) / sizeof(rows[0]), ROWS_PER_COLUMN = (ROWS + 1) / 2, RUN_FRAMES = 24 };
 
 typedef enum { PASSED, FAILED, NOT_RUN } row_status;

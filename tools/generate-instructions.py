@@ -44,12 +44,15 @@ REVERSED = 1 << 9  # Palette 1.
 # characters) and its status word at tile column 10 + 14 * column, on tile row 1 + line.
 # Both hosts and tests/instruction-rows.py repeat this rule.
 ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
-         "das", "aaa", "aas", "aam", "aad", "div", "idiv", "div-err", "bound", "push-sp")
+         "das", "aaa", "aas", "aam", "aad", "div", "idiv", "div-err", "bound", "push-sp", "pop-rm", "enter", "ins", "outs")
 ROWS_PER_COLUMN = (len(ORDER) + 1) // 2
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
 HANDLER_AX = 0x050A  # AX as the handler found it, before the handler uses AX
 BOUNDS = 0x0530  # BOUND's lower and upper words
+# Scratch above the earlier rows: a word for POP r/m, a byte or word buffer for INS and OUTS, the ENTER source word.
+POP_WORD, STRING_BUFFER, ENTER_BASE = 0x0540, 0x0540, 0x0580
+OTHER_SEGMENT = 0x0100  # a segment distinct from DS (0): its offset 0540h is linear 1540h, free RAM
 # The vector 1 handler counts its entries and keeps the stacked IP.
 TRAP_COUNT, TRAP_IP = 0x0510, 0x0512
 
@@ -134,6 +137,11 @@ class Row(Program):
     def add_byte(self, register, amount):
         self.emit(0x83, 0xC0 | register, amount)  # add register, amount (sign-extended byte)
 
+    def require_reg(self, register, value):
+        value = self.expected(value, 0xFFFF)
+        self.emit(0x81, 0xF8 | register, value & 0xFF, value >> 8)  # cmp register, value
+        self.fail_if(JNZ)
+
     def jump_forward(self, opcode):
         self.emit(opcode, 0)
         return len(self.code) - 1
@@ -161,6 +169,8 @@ class Row(Program):
         for at in self.failures:
             self.land(at)
         self.failures.clear()
+        # A check that stops early may leave SP or ES moved; later rows start from the boot values.
+        self.emit(0xBC, 0x00, 0x3F, 0x31, 0xC0, 0x8E, 0xC0)  # mov sp, 3f00h; xor ax, ax; mov es, ax
         for at in self.far_failures:
             distance = len(self.code) - (at + 2)
             self.code[at], self.code[at + 1] = distance & 0xFF, distance >> 8
@@ -439,6 +449,95 @@ def check_push_sp(p):
     p.fail_if(JNZ)
 
 
+def check_pop_rm(p):
+    p.store(POP_WORD, 0)
+    p.word(0xBD, POP_WORD)  # mov bp, scratch
+    p.mov_reg(BX, SP)
+    p.ax(0x1234)
+    p.emit(0x50)  # push ax
+    p.emit(0x8F, 0x46, 0x00)  # pop word [bp+0], stored through SS (hand/pop-rm-bp-disp)
+    p.word(0xA1, POP_WORD)
+    p.require_ax(0x1234)
+    p.cmp_reg(BX, SP)  # SP rose by two, back to where it was
+    p.fail_if(JNZ)
+    p.word(0x68, 0x3A00)  # push 3a00h
+    p.emit(0x8F, 0xC4)  # pop sp, as raw bytes (hand/pop-sp-8f)
+    p.require_reg(SP, 0x3A00)  # the popped word, not the incremented SP
+    p.mov_reg(SP, BX)
+
+
+def check_enter(p):
+    p.far = True
+    p.mov_reg(DX, SP)  # DX keeps the SP before ENTER
+    for level in (0, 32):  # hand/enter-0; only the lower five bits of the level count, so 32 is level 0 (hand/enter-32)
+        p.word(0xBD, 0x0AAA)
+        p.emit(0xC8, 0x08, 0x00, level)
+        p.emit(0x8B, 0x46, 0x00)  # mov ax, [bp+0]: the saved BP
+        p.require_ax(0x0AAA)
+        p.mov_reg(BX, DX)
+        p.sub_byte(BX, 2)
+        p.cmp_reg(BP, BX)  # BP is the frame pointer, SP - 2
+        p.fail_if(JNZ)
+        p.sub_byte(BX, 8)
+        p.cmp_reg(SP, BX)  # SP dropped a further 8
+        p.fail_if(JNZ)
+        p.mov_reg(SP, DX)
+    p.store(ENTER_BASE - 2, 0x7777)  # hand/enter-2: one word is copied from SS:BP-2
+    p.word(0xBD, ENTER_BASE)
+    p.emit(0xC8, 0x00, 0x00, 0x02)  # enter 0, 2
+    p.emit(0x8B, 0x46, 0x00)  # mov ax, [bp+0]: BP as it was
+    p.require_ax(ENTER_BASE)
+    p.emit(0x8B, 0x46, 0xFE)  # mov ax, [bp-2]: the copied word
+    p.require_ax(0x7777)
+    p.emit(0x8B, 0x46, 0xFC)  # mov ax, [bp-4]: the frame pointer
+    p.cmp_reg(AX, BP)
+    p.fail_if(JNZ)
+    p.mov_reg(BX, DX)
+    p.sub_byte(BX, 2)
+    p.cmp_reg(BP, BX)
+    p.fail_if(JNZ)
+    p.sub_byte(BX, 4)
+    p.cmp_reg(SP, BX)
+    p.fail_if(JNZ)
+    p.mov_reg(SP, DX)
+
+
+def check_ins(p):
+    # The ports of the IN AX,DX row: 12h holds 5Ah and 13h holds A5Ah's high byte.
+    p.store(STRING_BUFFER, 0)
+    p.store(STRING_BUFFER + 2, 0)
+    p.out(0x12, 0x5A)
+    p.out(0x13, 0xA5)
+    p.word(0xBF, STRING_BUFFER)  # mov di, buffer
+    p.word(0xB9, 2)  # mov cx, 2
+    p.word(0xBA, 0x0012)  # mov dx, 12h
+    p.emit(0xF3, 0x6D)  # rep insw: ports 12h and 13h are read once for each word (hand/ins-w, seq/rep-insb)
+    p.require_cx(0)
+    p.require_reg(DI, STRING_BUFFER + 4)
+    p.word(0xA1, STRING_BUFFER)
+    p.require_ax(0xA55A)
+    p.word(0xA1, STRING_BUFFER + 2)
+    p.require_ax(0xA55A)
+
+
+def check_outs(p):
+    for offset, decoy in enumerate((0x7777, 0x7777)):  # DS:buffer holds 77h, which is not what ES:buffer holds
+        p.store(STRING_BUFFER + 2 * offset, decoy)
+    p.ax(OTHER_SEGMENT)
+    p.emit(0x8E, 0xC0)  # mov es, ax
+    for offset, value in enumerate((0x11, 0x22, 0x33)):
+        p.emit(0x26, 0xC6, 0x06, (STRING_BUFFER + offset) & 0xFF, (STRING_BUFFER + offset) >> 8, value)  # mov byte es:[buffer+n], value
+    p.word(0xBE, STRING_BUFFER)  # mov si, buffer
+    p.word(0xB9, 3)  # mov cx, 3
+    p.word(0xBA, 0x0012)  # mov dx, 12h
+    p.emit(0xF3, 0x26, 0x6E)  # rep es: outsb (hand/outs-override, seq/rep-outsw)
+    p.emit(0xEC)  # in al, dx: the port holds the last byte written
+    p.require_al(0x33)
+    p.require_cx(0)
+    p.require_reg(SI, STRING_BUFFER + 3)
+    p.emit(0x31, 0xC0, 0x8E, 0xC0)  # xor ax, ax; mov es, ax
+
+
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
@@ -446,7 +545,7 @@ CHECKS = {
     "into": check_into, "rep": check_rep, "lock": check_lock, "trap": check_trap,
     "das": check_das, "aaa": check_aaa, "aas": check_aas, "aam": check_aam, "aad": check_aad,
     "div": check_div, "idiv": check_idiv, "div-err": check_div_err, "bound": check_bound,
-    "push-sp": check_push_sp,
+    "push-sp": check_push_sp, "pop-rm": check_pop_rm, "enter": check_enter, "ins": check_ins, "outs": check_outs,
 }
 
 
