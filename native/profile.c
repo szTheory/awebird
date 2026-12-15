@@ -22,6 +22,8 @@ static const lf_awebird_config configurations[] = {
      LF_VIDEO_GRAY8, 1, AWB_MAX_ROM_BYTES, true, true},
     {AWB_LF_COLOR_PROFILE, "awebird-color-cartridge",
      LF_VIDEO_RGB24, 3, AWB_MAX_ROM_BYTES, true, false},
+    {AWB_LF_COLOR_SRAM_PROFILE, "awebird-color-sram-cartridge",
+     LF_VIDEO_RGB24, 3, AWB_MAX_ROM_BYTES, true, true},
 };
 
 static bool accepts_configuration(const lf_awebird_config *config, const char *id)
@@ -125,7 +127,9 @@ lf_status lf_awebird_load_cartridge(lf_awebird *state, const awb_lf_cartridge_re
     awb_status status;
     if (state->config->video_format == LF_VIDEO_RGB24) {
         /* The fifth byte from the end declares the cartridge's save type. */
-        if (size >= 16 && ((const uint8_t *)cart)[size - 5] != 0) return LF_UNSUPPORTED;
+        /* A profile with SRAM leaves save-type validation to the machine. */
+        if (!state->config->sram && size >= 16 && ((const uint8_t *)cart)[size - 5] != 0)
+            return LF_UNSUPPORTED;
         status = awb_load_color_with_firmware(state->machine, cart, size, firmware, firmware_size);
     } else {
         status = awb_load_with_firmware(state->machine, cart, size, firmware, firmware_size);
