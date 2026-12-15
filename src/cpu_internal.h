@@ -1,0 +1,55 @@
+#ifndef AWEBIRD_CPU_INTERNAL_H
+#define AWEBIRD_CPU_INTERNAL_H
+
+#include "machine_internal.h"
+
+enum {
+    FLAG_CF = 1, FLAG_PF = 4, FLAG_AF = 0x10, FLAG_ZF = 0x40, FLAG_SF = 0x80,
+    FLAG_TF = 0x100, FLAG_IF = 0x200, FLAG_DF = 0x400, FLAG_OF = 0x800
+};
+
+/* V30MZ flag word (manual Figure 3-1): nine writable bits, the rest fixed. */
+enum { FLAG_WRITABLE = 0x0FD5, FLAG_FIXED_IMAGE = 0xF002 };
+
+static inline uint32_t physical(uint16_t segment, uint16_t offset)
+{
+    return ((uint32_t)segment << 4) + offset;
+}
+
+static inline uint16_t read_word(const awb_machine *m, uint16_t segment, uint16_t offset)
+{
+    return (uint16_t)(awb_read(m, physical(segment, offset)) |
+        (awb_read(m, physical(segment, (uint16_t)(offset + 1))) << 8));
+}
+
+static inline void write_word(awb_machine *m, uint16_t segment, uint16_t offset, uint16_t value)
+{
+    awb_write(m, physical(segment, offset), (uint8_t)value);
+    awb_write(m, physical(segment, (uint16_t)(offset + 1)), (uint8_t)(value >> 8));
+}
+
+static inline void push(awb_machine *m, uint16_t value)
+{
+    m->cpu.r[SP] -= 2;
+    write_word(m, m->cpu.ss, m->cpu.r[SP], value);
+}
+
+static inline uint16_t pop(awb_machine *m)
+{
+    uint16_t value = read_word(m, m->cpu.ss, m->cpu.r[SP]);
+    m->cpu.r[SP] += 2;
+    return value;
+}
+
+/* The word PUSHF and every interrupt entry store. */
+static inline uint16_t awb_cpu_flags_image(const awb_cpu *cpu)
+{
+    return (uint16_t)((cpu->flags & FLAG_WRITABLE) | FLAG_FIXED_IMAGE);
+}
+
+/* Pushes the flag image, clears IF and TF, pushes CS and IP, then loads IP and
+ * CS from the table at 0000:(vector * 4). The caller has already set cpu->ip to
+ * the return address. */
+void awb_cpu_enter_vector(awb_machine *machine, unsigned vector);
+
+#endif

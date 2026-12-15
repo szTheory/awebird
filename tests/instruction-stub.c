@@ -16,7 +16,7 @@
     } while (0)
 
 /* Screen order is fixed by tools/generate-instructions.py. */
-static const char *const rows[] = {"cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx"};
+static const char *const rows[] = {"cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3"};
 enum { ROWS = sizeof(rows) / sizeof(rows[0]), RUN_FRAMES = 24, STATUS_X = 128 };
 
 typedef enum { PASSED, FAILED, NOT_RUN } row_status;
@@ -54,7 +54,7 @@ static void file_digest(const char *path, char text[SHA256_BYTES * 2 + 1])
 /* PASS is drawn in palette 0 and FAIL in the reversed palette 1. */
 static row_status read_row(const uint8_t *pixels, unsigned position)
 {
-    const uint8_t *at = pixels + 8u * (1 + 2 * position) * AWB_WIDTH + STATUS_X;
+    const uint8_t *at = pixels + 8u * (1 + position) * AWB_WIDTH + STATUS_X;
     if (at[0] == 255 && at[1] == 0) return PASSED;
     if (at[0] == 0 && at[1] == 255) return FAILED;
     return NOT_RUN;

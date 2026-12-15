@@ -15,7 +15,7 @@ function(awb_warnings target)
 endfunction()
 
 set(machine_sources
-  src/machine.c src/cartridge.c src/bus.c src/cpu.c src/display.c src/audio.c)
+  src/machine.c src/cartridge.c src/bus.c src/cpu.c src/cpu_trap.c src/display.c src/audio.c)
 function(awb_machine_library target)
   add_library(${target} STATIC ${machine_sources})
   target_include_directories(${target} PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>")
@@ -53,7 +53,7 @@ if(BUILD_TESTING)
   add_library(awebird-cpu-harness OBJECT tests/cpu-opcodes.c tests/flat-bus.c)
   target_include_directories(awebird-cpu-harness PRIVATE include src tests)
   awb_warnings(awebird-cpu-harness)
-  add_executable(awebird-cpu-opcodes src/cpu.c)
+  add_executable(awebird-cpu-opcodes src/cpu.c src/cpu_trap.c)
   target_include_directories(awebird-cpu-opcodes PRIVATE include src)
   target_link_libraries(awebird-cpu-opcodes PRIVATE awebird-cpu-harness)
   awb_warnings(awebird-cpu-opcodes)
@@ -62,7 +62,7 @@ if(BUILD_TESTING)
 
   # Mutants of opcode 40 (INC AX) that the coverage gate and vectors must reject.
   # The rename is private to this object so that no shipped library sees it.
-  add_library(awebird-cpu-renamed OBJECT src/cpu.c)
+  add_library(awebird-cpu-renamed OBJECT src/cpu.c src/cpu_trap.c)
   target_include_directories(awebird-cpu-renamed PRIVATE include src)
   target_compile_definitions(awebird-cpu-renamed PRIVATE awb_cpu_step=awb_cpu_step_real)
   awb_warnings(awebird-cpu-renamed)

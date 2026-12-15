@@ -49,9 +49,18 @@ target_include_directories(awebird-libfuturo
          "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
 set(identity "${sdk_revision}|${CMAKE_SYSTEM_NAME}|${CMAKE_SYSTEM_PROCESSOR}|${CMAKE_C_COMPILER_ID}|${CMAKE_C_COMPILER_VERSION}|${CMAKE_C_FLAGS}|${CMAKE_BUILD_TYPE}")
-foreach(path IN ITEMS CMakeLists.txt cmake/NativeProfile.cmake native/libfuturo-dispatch.patch
-    native/profile.c native/profile.h include/awebird/libfuturo.h include/awebird/machine.h
-    src/machine_internal.h ${machine_sources})
+set(hashed_paths CMakeLists.txt cmake/NativeProfile.cmake native/libfuturo-dispatch.patch
+  native/profile.c native/profile.h include/awebird/libfuturo.h include/awebird/machine.h
+  src/machine_internal.h src/cpu_internal.h ${machine_sources})
+# Every file under src/ shapes the machine, so none may be missing from the hash.
+file(GLOB src_files RELATIVE "${PROJECT_SOURCE_DIR}" CONFIGURE_DEPENDS
+  "${PROJECT_SOURCE_DIR}/src/*.c" "${PROJECT_SOURCE_DIR}/src/*.h")
+foreach(path IN LISTS src_files)
+  if(NOT path IN_LIST hashed_paths)
+    message(FATAL_ERROR "${path} is not in the libfuturo build_id hash; add it to hashed_paths in cmake/NativeProfile.cmake")
+  endif()
+endforeach()
+foreach(path IN LISTS hashed_paths)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/${path}")
   file(SHA256 "${PROJECT_SOURCE_DIR}/${path}" digest)
   string(APPEND identity "|${path}=${digest}")

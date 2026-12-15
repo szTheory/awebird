@@ -14,7 +14,7 @@ typedef struct {
     uint16_t r[8];
     uint16_t cs, ds, es, ss, ip, flags;
     bool halted;
-    bool interrupt_inhibit;
+    bool irq_inhibit;
 } awb_cpu;
 
 struct awb_machine {

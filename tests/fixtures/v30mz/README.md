@@ -44,6 +44,7 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `hand/mulu-sphinx` | MULU clears AF, PF and SF, and sets ZF on SPHINX. | Encoding: manual. Flags: WSCpuTest. | MEDIUM |
 | `hand/shl-cl2-of` | For a count above one, OF is CF xor the top bit of the result. AF is masked. | Encoding: manual. OF: WSCpuTest. | MEDIUM |
 | `hand/push-sp` | PUSH SP stores the value SP has after the decrement. | Encoding: manual. Stored value: WSCpuTest. | MEDIUM |
+| `hand/int3` | `CC` enters vector 3: it pushes the flag image `F603` (stored `0603`), CS and the IP after the instruction, clears IF and TF, then loads IP and CS from 0000:000C. The stacked bytes are listed exactly. | Encoding and clocks: manual Table A-1. Sequence and flag image: manual p.57 and Figure 3-1. | MEDIUM for the pushed order, HIGH for the image |
 
 ## Pending fixes
 

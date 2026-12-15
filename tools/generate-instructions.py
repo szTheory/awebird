@@ -1,17 +1,19 @@
 """Generate an Apache-2.0 cartridge that reports one PASS or FAIL row per instruction.
 
-The guest boots through firmware and uses no interrupts. Each row runs its
-check, draws the result and continues, so one wrong instruction cannot hide
-the rows after it.
+The guest boots through firmware. It uses software interrupts and the trap
+flag but never enables hardware interrupts. Each row runs its check, draws
+the result and continues, so one wrong instruction cannot hide the rows after
+it.
 """
 
 import argparse
 from pathlib import Path
 
-from wonderswan_rom import Program, cartridge, tile
+from wonderswan_rom import PROGRAM_SEGMENT, Program, cartridge, tile
 
 # Original 5x7 glyphs, stored as five low bits per row.
 GLYPHS = {
+    "3": (14, 17, 1, 6, 1, 17, 14),
     "A": (14, 17, 17, 31, 17, 17, 17),
     "B": (30, 17, 17, 30, 17, 17, 30),
     "C": (14, 17, 16, 16, 16, 17, 14),
@@ -32,8 +34,10 @@ GLYPH_TILES = {letter: index for index, letter in enumerate(GLYPHS, 1)}
 SCREEN_MAP = 0x0800
 LABEL_COLUMN, STATUS_COLUMN = 2, 16
 REVERSED = 1 << 9  # Palette 1.
-# Screen order is fixed. Both hosts read row i at tile row 1 + 2 * i.
-ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx")
+# Screen order is fixed. Both hosts read row i at tile row 1 + i.
+ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3")
+# Scratch words below the program's stack. The software-interrupt handler fills them.
+HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
 
 # Short jumps, taken on the named condition. Flipping bit 0 inverts one.
 JO, JNO, JC, JNC, JZ, JNZ, JS, JNS, JP, JNP = 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x78, 0x79, 0x7A, 0x7B
@@ -95,7 +99,7 @@ class Row(Program):
                 self.store(address, attributes | GLYPH_TILES[letter])
 
     def report(self, name, check):
-        row = 1 + 2 * ORDER.index(name)
+        row = 1 + ORDER.index(name)
         self.write(row, LABEL_COLUMN, name.upper().replace("-", " "))
         check(self)
         self.write(row, STATUS_COLUMN, "PASS")
@@ -172,20 +176,50 @@ def check_in_ax_dx(p):
     p.require_ax(0xA55A)
 
 
+def check_int3(p):
+    p.store(HANDLER_COUNT, 0)
+    p.emit(0xCC)  # int3
+    resume = p.offset  # the handler must see the address of the byte after INT3
+    p.word(0xA1, HANDLER_COUNT)  # mov ax, [count]
+    p.require_ax(1)
+    p.word(0xA1, HANDLER_IP)
+    p.require_ax(resume)
+    p.word(0xA1, HANDLER_CS)
+    p.require_ax(PROGRAM_SEGMENT)
+    p.word(0xA1, HANDLER_FLAGS)
+    p.word(0x25, 0xF002)  # and ax, f002
+    p.require_ax(0xF002)
+
+
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
+    "int3": check_int3,
 }
 
 
 def make_rom(wrong_row=None):
     p = Row()
+    p.emit(0xE9, 0, 0)  # jmp over the handler block, patched below
+    handler = p.offset
+    # Shared software-interrupt handler: count the entry, copy the stacked
+    # IP, CS and flags through BP (SS-relative), return.
+    p.emit(0xFF, 0x06, HANDLER_COUNT & 0xFF, HANDLER_COUNT >> 8)  # inc word [count]
+    p.emit(0x89, 0xE5)  # mov bp, sp
+    for stacked, target in ((0, HANDLER_IP), (2, HANDLER_CS), (4, HANDLER_FLAGS)):
+        p.emit(0x8B, 0x46, stacked)  # mov ax, [bp + stacked]
+        p.word(0xA3, target)  # mov [target], ax
+    p.emit(0xCF)  # iret
+    skip = len(p.code) - 3
+    p.code[1], p.code[2] = skip & 0xFF, skip >> 8
     p.emit(0xFA)  # cli
     p.ds(0)
     p.emit(0x8E, 0xC0, 0x8E, 0xD0)  # mov es, ax; mov ss, ax
     p.word(0xBC, 0x3F00)  # mov sp, 0x3f00
     p.out(0x00, 0)
     p.emit(0xFC)  # cld
+    p.store(3 * 4, handler)  # vector 3: handler offset, then its segment
+    p.store(3 * 4 + 2, PROGRAM_SEGMENT)
     p.ax(0)
     p.word(0xBF, SCREEN_MAP)  # mov di, 0x0800
     p.word(0xB9, 1024)  # mov cx, 1024 words of one tile map

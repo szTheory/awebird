@@ -16,7 +16,7 @@ STATUS_X = 128
 METIS_SHA256 = "7a091071403e97679c8a274441403194f666c9829e95f0e7940220d1f518ad45"
 # Screen order is fixed by tools/generate-instructions.py.
 ROWS = {name: position for position, name in enumerate(
-    ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx"))}
+    ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3"))}
 
 
 def require(condition, message):
@@ -45,7 +45,7 @@ def boot(core, firmware, cart):
 
 def read_row(pixels, position):
     """PASS is drawn in palette 0 and FAIL in the reversed palette 1."""
-    at = 8 * (1 + 2 * position) * WIDTH + STATUS_X
+    at = 8 * (1 + position) * WIDTH + STATUS_X
     return {(255, 0): "PASS", (0, 255): "FAIL"}.get((pixels[at], pixels[at + 1]), "nothing")
 
 

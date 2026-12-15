@@ -1,14 +1,4 @@
-#include "machine_internal.h"
-
-enum {
-    FLAG_CF = 1, FLAG_PF = 4, FLAG_AF = 0x10, FLAG_ZF = 0x40, FLAG_SF = 0x80,
-    FLAG_TF = 0x100, FLAG_IF = 0x200, FLAG_DF = 0x400, FLAG_OF = 0x800
-};
-
-static uint32_t physical(uint16_t segment, uint16_t offset)
-{
-    return ((uint32_t)segment << 4) + offset;
-}
+#include "cpu_internal.h"
 
 static uint8_t fetch_byte(awb_machine *m)
 {
@@ -21,31 +11,6 @@ static uint16_t fetch_word(awb_machine *m)
 {
     uint8_t lo = fetch_byte(m);
     return (uint16_t)(lo | (fetch_byte(m) << 8));
-}
-
-static uint16_t read_word(const awb_machine *m, uint16_t segment, uint16_t offset)
-{
-    return (uint16_t)(awb_read(m, physical(segment, offset)) |
-        (awb_read(m, physical(segment, (uint16_t)(offset + 1))) << 8));
-}
-
-static void write_word(awb_machine *m, uint16_t segment, uint16_t offset, uint16_t value)
-{
-    awb_write(m, physical(segment, offset), (uint8_t)value);
-    awb_write(m, physical(segment, (uint16_t)(offset + 1)), (uint8_t)(value >> 8));
-}
-
-static void push(awb_machine *m, uint16_t value)
-{
-    m->cpu.r[SP] -= 2;
-    write_word(m, m->cpu.ss, m->cpu.r[SP], value);
-}
-
-static uint16_t pop(awb_machine *m)
-{
-    uint16_t value = read_word(m, m->cpu.ss, m->cpu.r[SP]);
-    m->cpu.r[SP] += 2;
-    return value;
 }
 
 static uint8_t reg_byte(const awb_cpu *cpu, unsigned reg)
@@ -416,7 +381,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0x07: cpu->es = pop(m); return 3;
     case 0x0e: push(m, cpu->cs); return 3;
     case 0x16: push(m, cpu->ss); return 3;
-    case 0x17: cpu->ss = pop(m); cpu->interrupt_inhibit = true; return 3;
+    case 0x17: cpu->ss = pop(m); cpu->irq_inhibit = true; return 3;
     case 0x1e: push(m, cpu->ds); return 2;
     case 0x1f: cpu->ds = pop(m); return 3;
     case 0x27: { /* DAA */
@@ -533,7 +498,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         word = read_word_operand(m, op);
         switch (op.field) {
         case 0: cpu->es = word; return 2;
-        case 2: cpu->ss = word; cpu->interrupt_inhibit = true; return 2;
+        case 2: cpu->ss = word; cpu->irq_inhibit = true; return 2;
         case 3: cpu->ds = word; return 2;
         default: return 0;
         }
@@ -600,6 +565,9 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         cpu->cs = pop(m);
         r[SP] = (uint16_t)(r[SP] + word);
         return 8;
+    case 0xcc: /* INT3 */
+        awb_cpu_enter_vector(m, 3);
+        return 9;
     case 0xcf:
         cpu->ip = pop(m);
         cpu->cs = pop(m);
@@ -703,7 +671,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0xf8: cpu->flags &= (uint16_t)~FLAG_CF; return 4;
     case 0xf9: cpu->flags |= FLAG_CF; return 4;
     case 0xfa: cpu->flags &= (uint16_t)~FLAG_IF; return 4;
-    case 0xfb: cpu->flags |= FLAG_IF; cpu->interrupt_inhibit = true; return 4;
+    case 0xfb: cpu->flags |= FLAG_IF; cpu->irq_inhibit = true; return 4;
     case 0xfc: cpu->flags &= (uint16_t)~FLAG_DF; return 2;
     case 0xfd: cpu->flags |= FLAG_DF; return 2;
     case 0xfe: case 0xff: {
@@ -746,9 +714,9 @@ unsigned awb_cpu_step(awb_machine *m)
 {
     awb_cpu *cpu = &m->cpu;
     unsigned pending = m->ports[0xb2] & m->ports[0xb4];
-    if (pending && (cpu->flags & FLAG_IF) && !cpu->interrupt_inhibit)
+    if (pending && (cpu->flags & FLAG_IF) && !cpu->irq_inhibit)
         return interrupt(m, pending);
-    cpu->interrupt_inhibit = false;
+    cpu->irq_inhibit = false;
     if (cpu->halted) return 1;
 
     uint16_t ip = cpu->ip;
