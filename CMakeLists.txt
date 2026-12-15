@@ -217,7 +217,7 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
   add_dependencies(awebird-open-firmware diagnostic_cartridges)
   awb_warnings(awebird-open-firmware)
   # Rows after the first sixteen in tools/generate-instructions.py ORDER, in order.
-  set(instructions_new_rows das aaa aas aam aad)
+  set(instructions_new_rows das aaa aas aam aad div idiv div-err bound)
   set(AWB_METIS_FIRMWARE "" CACHE FILEPATH "Stock pinned Metis ASWAN 4 KiB firmware")
   add_test(NAME instruction_rows COMMAND Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/instruction-rows.py"
     "${PROJECT_SOURCE_DIR}/tools/generate-instructions.py" "${PROJECT_SOURCE_DIR}/tests/instruction-stub.c"

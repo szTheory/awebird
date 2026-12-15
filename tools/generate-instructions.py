@@ -44,10 +44,12 @@ REVERSED = 1 << 9  # Palette 1.
 # characters) and its status word at tile column 10 + 14 * column, on tile row 1 + line.
 # Both hosts and tests/instruction-rows.py repeat this rule.
 ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
-         "das", "aaa", "aas", "aam", "aad")
+         "das", "aaa", "aas", "aam", "aad", "div", "idiv", "div-err", "bound")
 ROWS_PER_COLUMN = (len(ORDER) + 1) // 2
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
+HANDLER_AX = 0x050A  # AX as the handler found it, before the handler uses AX
+BOUNDS = 0x0530  # BOUND's lower and upper words
 # The vector 1 handler counts its entries and keeps the stacked IP.
 TRAP_COUNT, TRAP_IP = 0x0510, 0x0512
 
@@ -61,6 +63,8 @@ class Row(Program):
     def __init__(self):
         super().__init__()
         self.failures = []
+        self.far = False  # a check longer than a short branch can span sets this
+        self.far_failures = []
         self.table_patches = []
         self.wrong = False
         self.handler = 0
@@ -70,6 +74,10 @@ class Row(Program):
         if self.wrong:
             condition ^= 1
             self.wrong = False
+        if self.far:
+            self.emit(condition ^ 1, 3, 0xE9, 0, 0)  # skip a near jump to the FAIL path, patched when the row ends
+            self.far_failures.append(len(self.code) - 2)
+            return
         self.emit(condition, 0)  # rel8, patched when the row ends
         self.failures.append(len(self.code) - 1)
 
@@ -131,12 +139,17 @@ class Row(Program):
         row, column = 1 + position % ROWS_PER_COLUMN, position // ROWS_PER_COLUMN
         label_column, status_column = 1 + 14 * column, 10 + 14 * column
         self.write(row, label_column, name.upper().replace("-", " "))
+        self.far = False
         check(self)
         self.write(row, status_column, "PASS")
         done = self.jump_forward(0xEB)
         for at in self.failures:
             self.land(at)
         self.failures.clear()
+        for at in self.far_failures:
+            distance = len(self.code) - (at + 2)
+            self.code[at], self.code[at + 1] = distance & 0xFF, distance >> 8
+        self.far_failures.clear()
         self.write(row, status_column, "FAIL", REVERSED)
         self.land(done)
 
@@ -329,12 +342,78 @@ def check_aad(p):
     check_adjust(p, 0x0230, (0xD5, 0x10), 0x0050, 0x06)  # hand/aad-16, F006
 
 
+def require_handler_ax(p, value):
+    """AX as the handler found it on entry."""
+    p.word(0xA1, HANDLER_AX)
+    p.require_ax(value)
+
+
+def check_div(p):
+    p.ax(0x0064)
+    p.emit(0xB3, 0x07, 0xF6, 0xF3)  # mov bl, 7; div bl
+    p.require_ax(0x020E)  # hand/div-b-rem: 100 / 7 is 14 remainder 2
+    p.word(0xBB, 0x0003)
+    p.word(0xBA, 0x0001)
+    p.ax(0x0000)
+    p.emit(0xF7, 0xF3)  # div bx: 10000h / 3
+    p.require_ax(0x5555)  # hand/div-w-rem
+    p.require_dx(0x0001)
+
+
+def check_idiv(p):
+    p.ax(0xFFF9)
+    p.emit(0xB3, 0x02, 0xF6, 0xFB)  # mov bl, 2; idiv bl
+    p.require_ax(0xFFFD)  # hand/idiv-b-m7-by-2: quotient -3 remainder -1
+    p.word(0xBB, 0x0002)
+    p.word(0xBA, 0xFFFF)
+    p.ax(0xFFF9)
+    p.emit(0xF7, 0xFB)  # idiv bx
+    p.require_ax(0xFFFD)  # hand/idiv-w-m7-by-2
+    p.require_dx(0xFFFF)
+
+
+def check_div_err(p):
+    p.far = True
+    p.store(0 * 4, p.handler)  # vector 0: handler offset, then its segment
+    p.store(0 * 4 + 2, PROGRAM_SEGMENT)
+    for start, instruction in (
+            (0x1234, (0xB3, 0x00, 0xF6, 0xF3)),  # hand/fault-div-b-zero: mov bl, 0; div bl
+            (0x0100, (0xB3, 0x01, 0xF6, 0xF3)),  # hand/fault-div-b-100: mov bl, 1; div bl, quotient too large
+            (0x1234, (0xD4, 0x00))):  # hand/aam-0: aam 0
+        p.store(HANDLER_COUNT, 0)
+        p.ax(start)
+        p.emit(*instruction)
+        require_entry(p, p.offset)  # one entry; the stacked IP follows the instruction
+        require_handler_ax(p, start)  # AX was not touched on the way in
+
+
+def check_bound(p):
+    p.far = True
+    p.store(5 * 4, p.handler)  # vector 5: handler offset, then its segment
+    p.store(5 * 4 + 2, PROGRAM_SEGMENT)
+    p.store(BOUNDS, 0x0001)
+    p.store(BOUNDS + 2, 0x000A)
+    p.store(HANDLER_COUNT, 0)
+    p.ax(0x0005)
+    p.emit(0x62, 0x06, BOUNDS & 0xFF, BOUNDS >> 8)  # bound ax, [bounds]: in range, no entry
+    p.emit(0x89, 0xC1)  # mov cx, ax
+    p.word(0xA1, HANDLER_COUNT)
+    p.require_ax(0)  # hand/bound-in-range
+    p.require_cx(0x0005)
+    p.store(HANDLER_COUNT, 0)
+    p.ax(0x000B)
+    p.emit(0x62, 0x06, BOUNDS & 0xFF, BOUNDS >> 8)  # above the upper bound: vector 5
+    require_entry(p, p.offset)  # hand/bound-above: the stacked IP follows the BOUND
+    require_handler_ax(p, 0x000B)
+
+
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
     "int3": check_int3, "pushf": check_pushf, "popf": check_popf, "int-n": check_int_n,
     "into": check_into, "rep": check_rep, "lock": check_lock, "trap": check_trap,
     "das": check_das, "aaa": check_aaa, "aas": check_aas, "aam": check_aam, "aad": check_aad,
+    "div": check_div, "idiv": check_idiv, "div-err": check_div_err, "bound": check_bound,
 }
 
 
@@ -342,8 +421,9 @@ def make_rom(wrong_row=None):
     p = Row()
     p.emit(0xE9, 0, 0)  # jmp over the handler block, patched below
     handler = p.handler = p.offset
-    # Shared software-interrupt handler: count the entry, copy the stacked
+    # Shared software-interrupt handler: keep AX, count the entry, copy the stacked
     # IP, CS and flags through BP (SS-relative), return.
+    p.word(0xA3, HANDLER_AX)  # mov [ax], ax: keep AX as the instruction left it
     p.emit(0xFF, 0x06, HANDLER_COUNT & 0xFF, HANDLER_COUNT >> 8)  # inc word [count]
     p.emit(0x89, 0xE5)  # mov bp, sp
     for stacked, target in ((0, HANDLER_IP), (2, HANDLER_CS), (4, HANDLER_FLAGS)):
