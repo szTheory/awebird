@@ -72,4 +72,9 @@ void awb_cpu_finish_step(awb_cpu *cpu, bool armed);
  * clocks when one is taken, 0 when not. */
 unsigned awb_cpu_take_pending(awb_machine *machine);
 
+/* Value and flag arithmetic (src/cpu_arith.c). None of it reads or writes the
+ * bus; the instruction decoder in src/cpu.c supplies the operands. */
+void awb_cpu_logic_flags(awb_cpu *cpu, unsigned value, unsigned sign);
+void awb_cpu_daa(awb_cpu *cpu);
+
 #endif
