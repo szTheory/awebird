@@ -37,8 +37,13 @@ typedef struct {
     bool halted;
 } cpu_vector;
 
-static const cpu_vector vectors[] = {
+static const cpu_vector hand_vectors[] = {
 #include "fixtures/v30mz/vectors.inc"
+};
+
+/* Recorded on a NEC V20 by SingleStepTests; see fixtures/v20/README.md. */
+static const cpu_vector corpus_vectors[] = {
+#include "fixtures/v20/vectors.inc"
 };
 
 static unsigned step_cap = DEFAULT_STEP_CAP;
@@ -277,6 +282,18 @@ static int self_test(awb_machine *machine)
 
 #define COUNT(table) (sizeof(table) / sizeof((table)[0]))
 
+/* Hand vectors first, so their failures are not lost behind the report cap. */
+static size_t vector_count(void)
+{
+    return COUNT(hand_vectors) + COUNT(corpus_vectors);
+}
+
+static const cpu_vector *vector_at(size_t index)
+{
+    return index < COUNT(hand_vectors) ? &hand_vectors[index] :
+           &corpus_vectors[index - COUNT(hand_vectors)];
+}
+
 enum { CLASS_NONE, CLASS_DOCUMENTED, CLASS_ACCEPTED, CLASS_UNSUPPORTED };
 enum { SUB_NONE = 8 };
 
@@ -507,6 +524,22 @@ static bool under_b4_rule(decoded found)
     return false;
 }
 
+static bool in_pending_form(const cpu_vector *vector)
+{
+    decoded found = decode_vector(vector);
+    uint8_t modrm = (uint8_t)((found.mod << 6) | (found.reg << 3) | found.rm);
+    return is_pending(found.opcode, classify(found.opcode, modrm).sub);
+}
+
+/* A pending form must still report unsupported, whatever the vector expects. */
+static bool still_unsupported(awb_machine *machine, const cpu_vector *vector)
+{
+    load(machine, vector);
+    bool ran = awb_cpu_step(machine) != 0;
+    unload(vector);
+    return !ran;
+}
+
 /* The bug that explains why this vector fails today, or NULL. */
 static const char *pending_fix(const cpu_vector *vector)
 {
@@ -521,16 +554,16 @@ static bool pending_fixes_name_vectors(void)
     bool passed = true;
     for (size_t i = 0; i < COUNT(pending_fixes); ++i) {
         bool named = false;
-        for (size_t v = 0; v < COUNT(vectors) && !named; ++v)
-            named = !strcmp(pending_fixes[i].id, vectors[v].id);
+        for (size_t v = 0; v < vector_count() && !named; ++v)
+            named = !strcmp(pending_fixes[i].id, vector_at(v)->id);
         if (!named) {
             fprintf(stderr, "cpu_opcodes: %s: pending fix names no vector\n", pending_fixes[i].id);
             passed = false;
         }
     }
     bool ruled = false;
-    for (size_t v = 0; v < COUNT(vectors) && !ruled; ++v)
-        ruled = under_b4_rule(decode_vector(&vectors[v]));
+    for (size_t v = 0; v < vector_count() && !ruled; ++v)
+        ruled = under_b4_rule(decode_vector(vector_at(v)));
     if (!ruled) {
         fprintf(stderr, "cpu_opcodes: B4 rule: pending fix names no vector\n");
         passed = false;
@@ -553,17 +586,29 @@ static unsigned *fix_count(unsigned *counts, const char *bug)
 
 static int replay(awb_machine *machine)
 {
-    size_t count = COUNT(vectors), passed = 0, fixes = 0, reports = 0;
+    size_t count = vector_count(), passed = 0, fixes = 0, waiting = 0, reports = 0;
     unsigned bug_counts[4] = {0};
     bool failed = !pending_fixes_name_vectors();
     for (size_t i = 0; i < count; ++i) {
-        const char *result = run_vector(machine, &vectors[i]);
-        const char *bug = pending_fix(&vectors[i]);
+        const cpu_vector *vector = vector_at(i);
+        if (in_pending_form(vector)) {
+            if (still_unsupported(machine, vector)) {
+                ++waiting;
+            } else {
+                failed = true;
+                if (reports++ < MAX_REPORTS)
+                    fprintf(stderr, "cpu_opcodes: %s: pending form now executes; "
+                            "remove it from pending\n", vector->id);
+            }
+            continue;
+        }
+        const char *result = run_vector(machine, vector);
+        const char *bug = pending_fix(vector);
         if (bug && result) {
             ++fixes;
             ++*fix_count(bug_counts, bug);
         } else if (bug) {
-            fprintf(stderr, "cpu_opcodes: %s: pending fix now passes; remove it\n", vectors[i].id);
+            fprintf(stderr, "cpu_opcodes: %s: pending fix now passes; remove it\n", vector->id);
             failed = true;
         } else if (!result) {
             ++passed;
@@ -572,9 +617,14 @@ static int replay(awb_machine *machine)
             if (reports++ < MAX_REPORTS) fprintf(stderr, "%s\n", result);
         }
     }
-    printf("cpu_opcodes: %zu of %zu vectors passed, %zu pending fixes\n", passed, count, fixes);
+    printf("cpu_opcodes: %zu of %zu vectors passed, %zu pending fixes, %zu in pending forms\n",
+           passed, count, fixes, waiting);
     print_fixes(bug_counts);
-    return count && !failed ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (!COUNT(hand_vectors) || !COUNT(corpus_vectors)) {
+        fprintf(stderr, "cpu_opcodes: empty vector array\n");
+        failed = true;
+    }
+    return failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
 int main(int argc, char **argv)
