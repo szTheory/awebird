@@ -43,6 +43,9 @@ if(BUILD_TESTING)
     add_custom_target(menu_cartridge ALL DEPENDS "${menu_cart}")
     add_test(NAME libretro_menu COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-menu.py"
       "$<TARGET_FILE:awebird_libretro>" "${AWB_METIS_FIRMWARE}" "${menu_cart}")
+    add_test(NAME libretro_instructions COMMAND Python3::Interpreter -B
+      "${PROJECT_SOURCE_DIR}/tests/libretro-instructions.py" "$<TARGET_FILE:awebird_libretro>"
+      "${AWB_METIS_FIRMWARE}" "${instructions_cart}" "${instructions_broken}" ${instructions_broken_row})
   endif()
   if(AWB_CHIPS1_FIXTURE)
     if(NOT AWB_METIS_FIRMWARE)

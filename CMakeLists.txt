@@ -154,6 +154,27 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
       message(FATAL_ERROR "AWB_METIS_FIRMWARE must contain the pinned stock Metis ASWAN build")
     endif()
     add_test(NAME metis_boot COMMAND awebird-open-firmware "${AWB_METIS_FIRMWARE}" "${landscape}")
+
+    # One PASS row per instruction. The broken cart inverts one row's expectation.
+    set(instructions_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions.ws")
+    set(instructions_broken "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions-broken.ws")
+    set(instructions_broken_row cmc)
+    add_custom_command(OUTPUT "${instructions_cart}" "${instructions_broken}"
+      COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-instructions.py"
+        "${instructions_cart}"
+      COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-instructions.py"
+        "${instructions_broken}" --expect-wrong ${instructions_broken_row}
+      DEPENDS tools/generate-instructions.py tools/wonderswan_rom.py VERBATIM)
+    add_custom_target(instruction_cartridges ALL
+      DEPENDS "${instructions_cart}" "${instructions_broken}")
+    add_executable(awebird-instruction-stub tests/instruction-stub.c libretro/sha256.c)
+    target_include_directories(awebird-instruction-stub PRIVATE libretro)
+    target_link_libraries(awebird-instruction-stub PRIVATE awebird)
+    add_dependencies(awebird-instruction-stub instruction_cartridges)
+    awb_warnings(awebird-instruction-stub)
+    add_test(NAME instructions_metis COMMAND awebird-instruction-stub "${AWB_METIS_FIRMWARE}"
+      "${instructions_cart}" "${instructions_broken}" ${instructions_broken_row})
+
     if(UNIX)
       add_test(NAME sram_restart COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/sram-restart.py"
         "$<TARGET_FILE:awebird-sram-session>" "${AWB_METIS_FIRMWARE}" "${sram_cart}" "${sram_other}"
