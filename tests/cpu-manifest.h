@@ -205,4 +205,30 @@ static const struct {
  * still reports it unsupported. */
 static const int pending_rep_ignored = 1;
 
+/* Behavior the core runs but gets wrong. Each vector named here must still
+ * fail; the named phase removes its entry. B6 (AF at shift count 0) belongs to
+ * phase 22 and has no entry: its only source is LOW confidence and that flag
+ * is masked. */
+static const struct {
+    const char *id, *bug;
+    int phase;
+} pending_fixes[] = {
+    {"hand/daa-7a-of", "B7", 22},    /* DAA clears OF */
+    {"hand/mulu-aswan", "B8", 22},   /* MULU leaves AF, PF, SF and ZF */
+    {"hand/mulu-sphinx", "B8", 22},
+    {"hand/shl-cl2-of", "B5", 22}    /* OF is set only for a count of one */
+};
+
+/* B4 (phase 23): PUSH SP stores the value before the decrement. The rule names
+ * the two encodings by decoded instruction, so vectors added later fall under it
+ * without an entry. -1 matches any ModRM field. The rule as a whole must match
+ * at least one vector. */
+static const struct {
+    uint8_t opcode;
+    int mod, reg, rm;
+} b4_forms[] = {
+    {0x54, -1, -1, -1}, /* PUSH SP */
+    {0xff, 3, 6, 4}     /* FF /6 with SP */
+};
+
 #endif

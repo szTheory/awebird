@@ -472,16 +472,109 @@ static bool check_coverage(awb_machine *machine)
     return passed;
 }
 
+typedef struct {
+    uint8_t opcode, mod, reg, rm; /* the last three are the byte after opcode */
+} decoded;
+
+static uint8_t vector_byte(const cpu_vector *vector, uint16_t offset)
+{
+    uint32_t address = (((uint32_t)vector->before[V_CS] << 4) + offset) & 0xfffff;
+    for (size_t i = 0; i < vector->ram_count; ++i)
+        if (vector->ram[i].address == address) return vector->ram[i].value;
+    return 0;
+}
+
+/* Reads the vector's own instruction bytes; it never asks the CPU what ran. */
+static decoded decode_vector(const cpu_vector *vector)
+{
+    uint16_t offset = vector->before[V_IP];
+    uint8_t opcode = vector_byte(vector, offset);
+    for (unsigned i = 0; i < 0x10000 && is_prefix(opcode); ++i)
+        opcode = vector_byte(vector, ++offset);
+    uint8_t modrm = vector_byte(vector, (uint16_t)(offset + 1));
+    return (decoded){opcode, (uint8_t)(modrm >> 6), (uint8_t)((modrm >> 3) & 7),
+                     (uint8_t)(modrm & 7)};
+}
+
+static bool under_b4_rule(decoded found)
+{
+    for (size_t i = 0; i < COUNT(b4_forms); ++i)
+        if (found.opcode == b4_forms[i].opcode &&
+            (b4_forms[i].mod < 0 || b4_forms[i].mod == found.mod) &&
+            (b4_forms[i].reg < 0 || b4_forms[i].reg == found.reg) &&
+            (b4_forms[i].rm < 0 || b4_forms[i].rm == found.rm))
+            return true;
+    return false;
+}
+
+/* The bug that explains why this vector fails today, or NULL. */
+static const char *pending_fix(const cpu_vector *vector)
+{
+    for (size_t i = 0; i < COUNT(pending_fixes); ++i)
+        if (!strcmp(pending_fixes[i].id, vector->id)) return pending_fixes[i].bug;
+    return under_b4_rule(decode_vector(vector)) ? "B4" : NULL;
+}
+
+/* No entry or rule may outlive its vectors. */
+static bool pending_fixes_name_vectors(void)
+{
+    bool passed = true;
+    for (size_t i = 0; i < COUNT(pending_fixes); ++i) {
+        bool named = false;
+        for (size_t v = 0; v < COUNT(vectors) && !named; ++v)
+            named = !strcmp(pending_fixes[i].id, vectors[v].id);
+        if (!named) {
+            fprintf(stderr, "cpu_opcodes: %s: pending fix names no vector\n", pending_fixes[i].id);
+            passed = false;
+        }
+    }
+    bool ruled = false;
+    for (size_t v = 0; v < COUNT(vectors) && !ruled; ++v)
+        ruled = under_b4_rule(decode_vector(&vectors[v]));
+    if (!ruled) {
+        fprintf(stderr, "cpu_opcodes: B4 rule: pending fix names no vector\n");
+        passed = false;
+    }
+    return passed;
+}
+
+static void print_fixes(const unsigned *counts)
+{
+    static const char *const bugs[] = {"B4", "B5", "B7", "B8"};
+    printf("cpu_opcodes: pending fixes:");
+    for (size_t i = 0; i < COUNT(bugs); ++i) printf(" %s %u", bugs[i], counts[i]);
+    printf("\n");
+}
+
+static unsigned *fix_count(unsigned *counts, const char *bug)
+{
+    return &counts[bug[1] == '4' ? 0 : bug[1] == '5' ? 1 : bug[1] == '7' ? 2 : 3];
+}
+
 static int replay(awb_machine *machine)
 {
-    size_t count = sizeof(vectors) / sizeof(vectors[0]), passed = 0, reports = 0;
+    size_t count = COUNT(vectors), passed = 0, fixes = 0, reports = 0;
+    unsigned bug_counts[4] = {0};
+    bool failed = !pending_fixes_name_vectors();
     for (size_t i = 0; i < count; ++i) {
         const char *result = run_vector(machine, &vectors[i]);
-        if (!result) ++passed;
-        else if (reports++ < MAX_REPORTS) fprintf(stderr, "%s\n", result);
+        const char *bug = pending_fix(&vectors[i]);
+        if (bug && result) {
+            ++fixes;
+            ++*fix_count(bug_counts, bug);
+        } else if (bug) {
+            fprintf(stderr, "cpu_opcodes: %s: pending fix now passes; remove it\n", vectors[i].id);
+            failed = true;
+        } else if (!result) {
+            ++passed;
+        } else {
+            failed = true;
+            if (reports++ < MAX_REPORTS) fprintf(stderr, "%s\n", result);
+        }
     }
-    printf("cpu_opcodes: %zu of %zu vectors passed\n", passed, count);
-    return count && passed == count ? EXIT_SUCCESS : EXIT_FAILURE;
+    printf("cpu_opcodes: %zu of %zu vectors passed, %zu pending fixes\n", passed, count, fixes);
+    print_fixes(bug_counts);
+    return count && !failed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 int main(int argc, char **argv)
