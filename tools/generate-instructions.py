@@ -40,9 +40,11 @@ SCREEN_MAP = 0x0800
 LABEL_COLUMN, STATUS_COLUMN = 2, 16
 REVERSED = 1 << 9  # Palette 1.
 # Screen order is fixed. Both hosts read row i at tile row 1 + i.
-ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock")
+ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap")
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
+# The vector 1 handler counts its entries and keeps the stacked IP.
+TRAP_COUNT, TRAP_IP = 0x0510, 0x0512
 
 # Short jumps, taken on the named condition. Flipping bit 0 inverts one.
 JO, JNO, JC, JNC, JZ, JNZ, JS, JNS, JP, JNP = 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x78, 0x79, 0x7A, 0x7B
@@ -57,6 +59,7 @@ class Row(Program):
         self.table_patches = []
         self.wrong = False
         self.handler = 0
+        self.trap_handler = 0
 
     def fail_if(self, condition):
         if self.wrong:
@@ -244,6 +247,22 @@ def check_lock(p):
     p.require_ax(0x2222)
 
 
+def check_trap(p):
+    p.store(1 * 4, p.trap_handler)  # vector 1: handler offset, then its segment
+    p.store(1 * 4 + 2, PROGRAM_SEGMENT)
+    p.store(TRAP_COUNT, 0)
+    p.store(TRAP_IP, 0)
+    p.emit(0x9C, 0x58, 0x80, 0xCC, 0x01, 0x50, 0x9D)  # pushf; pop ax; or ah, 1; push ax; popf sets TF
+    p.emit(0x90)  # nop: the trap is taken after this instruction, not after popf
+    resume = p.offset
+    p.emit(0x90)  # nop: the handler's iret returns here
+    p.emit(0x6A, 0x00, 0x9D)  # push 0; popf: TF cannot survive a failed row
+    p.word(0xA1, TRAP_COUNT)
+    p.require_ax(1)
+    p.word(0xA1, TRAP_IP)
+    p.require_ax(resume)
+
+
 def check_pushf(p):
     p.emit(0x31, 0xC0, 0xF9)  # xor ax, ax; stc: CF, PF and ZF set, IF TF DF OF clear
     p.emit(0x9C, 0x58)  # pushf; pop ax
@@ -263,7 +282,7 @@ CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
     "int3": check_int3, "pushf": check_pushf, "popf": check_popf, "int-n": check_int_n,
-    "into": check_into, "rep": check_rep, "lock": check_lock,
+    "into": check_into, "rep": check_rep, "lock": check_lock, "trap": check_trap,
 }
 
 
@@ -278,6 +297,14 @@ def make_rom(wrong_row=None):
     for stacked, target in ((0, HANDLER_IP), (2, HANDLER_CS), (4, HANDLER_FLAGS)):
         p.emit(0x8B, 0x46, stacked)  # mov ax, [bp + stacked]
         p.word(0xA3, target)  # mov [target], ax
+    p.emit(0xCF)  # iret
+    # Vector 1 handler: count the entry, keep the stacked IP, clear TF in the
+    # stacked flags so the iret does not trap again, return.
+    p.trap_handler = p.offset
+    p.emit(0xFF, 0x06, TRAP_COUNT & 0xFF, TRAP_COUNT >> 8)  # inc word [count]
+    p.emit(0x89, 0xE5, 0x8B, 0x46, 0x00)  # mov bp, sp; mov ax, [bp]
+    p.word(0xA3, TRAP_IP)  # mov [ip], ax
+    p.emit(0x81, 0x66, 0x04, 0xFF, 0xFE)  # and word [bp + 4], feffh
     p.emit(0xCF)  # iret
     skip = len(p.code) - 3
     p.code[1], p.code[2] = skip & 0xFF, skip >> 8

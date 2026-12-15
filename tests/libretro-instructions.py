@@ -16,7 +16,7 @@ STATUS_X = 128
 METIS_SHA256 = "7a091071403e97679c8a274441403194f666c9829e95f0e7940220d1f518ad45"
 # Screen order is fixed by tools/generate-instructions.py.
 ROWS = {name: position for position, name in enumerate(
-    ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock"))}
+    ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap"))}
 
 
 def require(condition, message):

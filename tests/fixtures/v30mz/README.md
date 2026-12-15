@@ -89,6 +89,13 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/clock-rep-mov-imm` | `F3 B0 12` costs 1 clock, the Table A-1 figure for MOV r8,imm8 (B0-BF). REP adds none, the project's replay-neutral choice; the figure is the manual's, not the core's. | Manual Table A-1 (Phase 20 research, row B0-BF). | MEDIUM |
 | `seq/clock-pushf` | `9C` costs 2 clocks. | Manual Table A-1. | HIGH |
 | `seq/clock-popf` | `9D` costs 3 clocks. | Manual Table A-1. | HIGH |
+| `seq/trap-popf-nop` | `POPF` of `0100` sets TF; the NOP after it runs and then vector 1 is taken with the IP after that NOP (`0102`) stacked, not the IP after the `POPF`. The image is `F102`, the entry costs 25 clocks and TF and IF are clear in the handler. | Manual 5.2, Table 5-1 and p.57. WSdev interrupts page. ws-test-suite `brk_delay_on_popf` (restated as a fact). WSCpuTest `testTrap` reports the same. | MEDIUM |
+| `seq/trap-iret-nop` | `IRET` that restores TF is not itself trapped; the NOP after the return is, with stacked IP `0111` and image `F102`. | As above. | MEDIUM |
+| `seq/trap-popf-sti` | `POPF` sets TF, `STI` runs, then the trap is taken after the `STI` (stacked IP `0102`, image `F302`): `STI` does not delay a trap. | As above. | MEDIUM |
+| `seq/trap-int-n-clears-tf` | With TF set, `INT 21h` clears TF, so no trap follows the `INT`, the handler's NOP or its `IRET`; the NOP after the return is trapped (stacked IP `0103`, image `F102`). | Manual 5.2 (software entries and interrupt entry clear TF) and p.57. | MEDIUM |
+| `seq/trap-es-prefix` | With TF set, `26 90` is one instruction; the trap follows it with stacked IP `0102`. | Manual 5.2 (prefixes are part of their instruction). | MEDIUM |
+| `seq/trap-mov-ss-no-trap` | `MOV SS,AX` with TF set suppresses the trap that would follow it; the next instruction is trapped, with one frame. | Manual 5.3 and Table 5-1. WSdev. | MEDIUM |
+| `seq/trap-pop-ss-no-trap` | The same for `POP SS`. | As above. | MEDIUM |
 
 `INS` and `OUTS` (`6C` to `6F`) under a REP prefix stay pending until Phase 23; REP before them still reports unsupported.
 

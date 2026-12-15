@@ -58,8 +58,16 @@ static inline void awb_cpu_restore_flags(awb_cpu *cpu, uint16_t word)
  * the return address. */
 void awb_cpu_enter_vector(awb_machine *machine, unsigned vector);
 
-/* Hardware interrupt acceptance: highest set bit of ports B2 and B4 together,
- * vector (port B0 | bit). Returns 32 when taken, 0 when not. */
+/* Single-step trap bookkeeping after an instruction has executed. armed is TF
+ * as it was before the instruction, so the instruction that sets TF is not
+ * trapped. The trap is pending when TF is still set afterwards and the
+ * instruction did not suppress it (POP SS and MOV SS). */
+void awb_cpu_finish_step(awb_cpu *cpu, bool armed);
+
+/* Interrupt acceptance before an instruction: a hardware interrupt first
+ * (highest set bit of ports B2 and B4 together, vector port B0 | bit, 32
+ * clocks), else a pending single-step trap (vector 1, 25 clocks). Returns the
+ * clocks when one is taken, 0 when not. */
 unsigned awb_cpu_take_pending(awb_machine *machine);
 
 #endif

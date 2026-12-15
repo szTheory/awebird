@@ -369,7 +369,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0x07: cpu->es = pop(m); return 3;
     case 0x0e: push(m, cpu->cs); return 3;
     case 0x16: push(m, cpu->ss); return 3;
-    case 0x17: cpu->ss = pop(m); cpu->irq_inhibit = true; return 3;
+    case 0x17: cpu->ss = pop(m); cpu->irq_inhibit = true; cpu->trap_inhibit = true; return 3;
     case 0x1e: push(m, cpu->ds); return 2;
     case 0x1f: cpu->ds = pop(m); return 3;
     case 0x27: { /* DAA */
@@ -486,7 +486,7 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
         word = read_word_operand(m, op);
         switch (op.field) {
         case 0: cpu->es = word; return 2;
-        case 2: cpu->ss = word; cpu->irq_inhibit = true; return 2;
+        case 2: cpu->ss = word; cpu->irq_inhibit = true; cpu->trap_inhibit = true; return 2;
         case 3: cpu->ds = word; return 2;
         default: return 0;
         }
@@ -718,6 +718,7 @@ unsigned awb_cpu_step(awb_machine *m)
     cpu->irq_inhibit = false;
     if (cpu->halted) return 1;
 
+    bool armed = (cpu->flags & FLAG_TF) != 0; /* sampled before the instruction (D7) */
     uint16_t ip = cpu->ip;
     m->execution.instruction_address = physical(cpu->cs, ip) & 0xfffff;
     if (m->execution.instruction_address == RESET_ADDRESS &&
@@ -741,6 +742,7 @@ unsigned awb_cpu_step(awb_machine *m)
         case 0xf2: case 0xf3: repeat = opcode; continue;
         default: {
             unsigned cycles = execute_instruction(m, opcode, ip, segment_override, repeat);
+            if (cycles) awb_cpu_finish_step(cpu, armed);
             return cycles ? cycles + override_clocks : 0;
         }
         }

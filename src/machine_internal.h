@@ -15,6 +15,7 @@ typedef struct {
     uint16_t cs, ds, es, ss, ip, flags;
     bool halted;
     bool irq_inhibit;
+    bool trap_pending, trap_inhibit;
 } awb_cpu;
 
 struct awb_machine {
