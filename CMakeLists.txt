@@ -133,6 +133,7 @@ if(BUILD_TESTING)
   awb_cpu_mutant(trap_after_pop_ss AWB_MUTANT_TRAP_AFTER=0x17 "seq/trap-pop-ss-no-trap: ")
   awb_cpu_mutant(trap_after_mov_ss AWB_MUTANT_TRAP_AFTER=0x8e "seq/trap-mov-ss-no-trap: ")
   awb_cpu_mutant(trap_first AWB_MUTANT_TRAP_FIRST "seq/irq-before-trap: ")
+  awb_cpu_mutant(prefix_closes_window AWB_MUTANT_PREFIX_CLOSES_WINDOW "seq/win-sti-(es|lock)-lodsw: ")
   awb_cpu_mutant(hlt_wake AWB_MUTANT_HLT_WAKE "seq/hlt-if0-stays-halted: ")
 
   # expect-failure refuses arguments that a CMake list would split or drop.

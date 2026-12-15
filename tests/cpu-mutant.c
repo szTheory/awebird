@@ -11,6 +11,8 @@
  *   AWB_MUTANT_ALWAYS_WINDOW=<op> <op> always opens the window, whatever IF was
  *   AWB_MUTANT_TRAP_AFTER=<op>    <op> leaves a trap pending when TF was set, which
  *                                 ignores the trap inhibit after an SS load
+ *   AWB_MUTANT_PREFIX_CLOSES_WINDOW  an IRQ is taken between a prefix byte and its
+ *                                 instruction when the previous one opened the window
  *   AWB_MUTANT_TRAP_FIRST         a pending trap is taken ahead of an acceptable IRQ
  *   AWB_MUTANT_HLT_WAKE           an IRQ line wakes HLT even with IF clear
  *   AWB_MUTANT_POPF_WHOLE         POPF stores the whole popped word
@@ -52,6 +54,13 @@ unsigned awb_cpu_step(awb_machine *machine)
     }
 #endif
     /* An instruction runs only when no entry is taken and the CPU is not halted. */
+#ifdef AWB_MUTANT_PREFIX_CLOSES_WINDOW
+    if (cpu->irq_inhibit && (opcode == 0x26 || opcode == 0x2e || opcode == 0x36 || opcode == 0x3e ||
+                             opcode == 0xf0 || opcode == 0xf2 || opcode == 0xf3)) {
+        cpu->irq_inhibit = false;
+        irq_acceptable = irq_lines && (cpu->flags & FLAG_IF);
+    }
+#endif
     bool executes = !irq_acceptable && !cpu->trap_pending && !cpu->halted;
     bool tf_before = (cpu->flags & FLAG_TF) != 0;
     uint16_t sp_before = cpu->r[SP];
