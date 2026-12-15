@@ -671,7 +671,10 @@ static unsigned execute_instruction(awb_machine *m, uint8_t opcode, uint16_t ip,
     case 0xf8: cpu->flags &= (uint16_t)~FLAG_CF; return 4;
     case 0xf9: cpu->flags |= FLAG_CF; return 4;
     case 0xfa: cpu->flags &= (uint16_t)~FLAG_IF; return 4;
-    case 0xfb: cpu->flags |= FLAG_IF; cpu->irq_inhibit = true; return 4;
+    case 0xfb: /* STI delays an IRQ by one instruction only when it sets IF */
+        if (!(cpu->flags & FLAG_IF)) cpu->irq_inhibit = true;
+        cpu->flags |= FLAG_IF;
+        return 4;
     case 0xfc: cpu->flags &= (uint16_t)~FLAG_DF; return 2;
     case 0xfd: cpu->flags |= FLAG_DF; return 2;
     case 0xfe: case 0xff: {

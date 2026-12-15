@@ -47,9 +47,11 @@ static inline uint16_t awb_cpu_flags_image(const awb_cpu *cpu)
     return (uint16_t)((cpu->flags & FLAG_WRITABLE) | FLAG_FIXED_IMAGE);
 }
 
-/* POPF and IRET store only the writable bits; the rest of the word is dropped. */
+/* POPF and IRET store only the writable bits; the rest of the word is dropped.
+ * An IF that goes from clear to set delays an IRQ by one instruction. */
 static inline void awb_cpu_restore_flags(awb_cpu *cpu, uint16_t word)
 {
+    if (!(cpu->flags & FLAG_IF) && (word & FLAG_IF)) cpu->irq_inhibit = true;
     cpu->flags = (uint16_t)((word & FLAG_WRITABLE) | 0x0002);
 }
 

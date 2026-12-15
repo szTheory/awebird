@@ -37,6 +37,14 @@ the other registers zero and flags `F002` unless a case says otherwise.
 - **WSCpuTest:** the README of the WonderSwan CPU test at commit `33e0d3b`,
   which reports hardware observations. It has no license, so only facts are
   used, restated here. The test was not run.
+- **ws-test-suite:** the WonderSwan test suite by Adrian "asie" Siekierka,
+  repository asiekierka/ws-test-suite at commit
+  `7dfa0e2e869d08386b685d6a56df0bcfaf181b47`, MIT-style license. Its license
+  text is kept verbatim in `LICENSE.ws-test-suite` (SHA-256
+  `266d82632cf7ed13f791b599ef6839d3c525f9f6eecfbe36e61dd1f01e77ca38`, fetched once from that
+  commit and compared before it entered the tree). Only expectations such as stacked
+  IPs are restated here as facts; no assembly text or test source is copied. The suite
+  does not state whether its expectations were measured on hardware.
 - **8086 family:** the usual meaning of the mnemonic on 8086-compatible CPUs.
   No V30MZ-specific source was consulted for that behavior.
 
@@ -96,6 +104,15 @@ the other registers zero and flags `F002` unless a case says otherwise.
 | `seq/trap-es-prefix` | With TF set, `26 90` is one instruction; the trap follows it with stacked IP `0102`. | Manual 5.2 (prefixes are part of their instruction). | MEDIUM |
 | `seq/trap-mov-ss-no-trap` | `MOV SS,AX` with TF set suppresses the trap that would follow it; the next instruction is trapped, with one frame. | Manual 5.3 and Table 5-1. WSdev. | MEDIUM |
 | `seq/trap-pop-ss-no-trap` | The same for `POP SS`. | As above. | MEDIUM |
+| `seq/trap-popf-sti-irq-pending` | `POPF` sets TF, then `STI` opens the IRQ window with an IRQ pending: the trap is taken after the `STI` (stacked IP `0102`, image `F302`, 25 clocks) and the IRQ is held back: a trap is not delayed by `STI`. | WSdev. ws-test-suite `brk_no_delay_on_popf_sti` (restated). | MEDIUM |
+| `seq/irq-before-trap` | TF and an IRQ both pending: the IRQ is taken first (IP `0101`, image `F302`), entering it drops the pending trap, and after the handler's `IRET` the NOP at `0101` is trapped with stacked IP `0102`, 25 clocks. | Decision D7 (IRQ before trap). Manual Table 5-1 priority. | MEDIUM |
+| `seq/win-sti-nop`, `seq/win-sti-es-lodsw`, `seq/win-sti-lock-lodsw` | `STI` taking IF from 0 to 1 delays an IRQ by exactly one instruction, a prefixed one included (stacked IPs `0102`, `0103`, `0103`). | ws-test-suite `interrupt_timing` cases (restated). Manual 5.3. | MEDIUM |
+| `seq/win-sti-sti`, `seq/win-sti-popf-if1`, `seq/win-iret-sti` | `STI` after `STI`, `POPF` after `STI` and `STI` after an IRET that set IF open no second window: the IRQ is taken right after the second instruction (stacked IPs `0102`, `0102`, `0111`). | ws-test-suite `interrupt_timing` cases (restated). | MEDIUM |
+| `seq/win-popf-nop`, `seq/win-iret-nop` | `POPF` and `IRET` delay an IRQ by one instruction when they take IF from 0 to 1 (stacked IPs `0102`, `0111`; `IRET` ends at SP `1000`, `POPF` at `0FFC`). | Manual 5.3 and Table 5-1. | MEDIUM |
+| `seq/win-sti-pop-ss-nop`, `seq/win-sti-mov-ss-nop` | `POP SS` and `MOV SS,AX` delay an IRQ by one instruction whatever IF was (stacked IPs `0103`, `0104`). | Manual 5.3. WSdev. | MEDIUM |
+| `seq/win-sti-mov-ax-ss` | `MOV AX,SS` reads the register and opens no window (stacked IP `0103`). | Manual 5.3 (the list names loads, not reads). | MEDIUM |
+| `seq/win-sti-pop-ds`, `seq/win-sti-mov-ds`, `seq/win-sti-pop-es`, `seq/win-sti-mov-es` | Loads of DS and ES do not delay an IRQ (D6): the IRQ is taken right after them. | Decision D6. The manual's lead sentence says "segment register" while its list and WSdev name SS only, and STSWS disagrees. | LOW |
+| `seq/win-iret-if-already-1` | `IRET` with IF already 1 and a popped IF of 1 opens no window: the IRQ raised before step 2 stacks `0110`. | Decision D6 (the manual speaks of IF changing). | LOW |
 
 `INS` and `OUTS` (`6C` to `6F`) under a REP prefix stay pending until Phase 23; REP before them still reports unsupported.
 
