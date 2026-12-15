@@ -44,7 +44,7 @@ REVERSED = 1 << 9  # Palette 1.
 # characters) and its status word at tile column 10 + 14 * column, on tile row 1 + line.
 # Both hosts and tests/instruction-rows.py repeat this rule.
 ORDER = ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
-         "das", "aaa", "aas", "aam", "aad", "div", "idiv", "div-err", "bound", "push-sp", "pop-rm", "enter", "ins", "outs")
+         "das", "aaa", "aas", "aam", "aad", "div", "idiv", "div-err", "bound", "push-sp", "pop-rm", "enter", "ins", "outs", "alu-imm", "wait", "fpo")
 ROWS_PER_COLUMN = (len(ORDER) + 1) // 2
 # Scratch words below the program's stack. The software-interrupt handler fills them.
 HANDLER_COUNT, HANDLER_IP, HANDLER_CS, HANDLER_FLAGS = 0x0500, 0x0504, 0x0506, 0x0508
@@ -538,6 +538,44 @@ def check_outs(p):
     p.emit(0x31, 0xC0, 0x8E, 0xC0)  # xor ax, ax; mov es, ax
 
 
+def check_alu_imm(p):
+    p.ax(0x0100)
+    p.emit(0x82, 0xC0, 0x80)  # 82 add al, 80h (hand/grp82-add-80)
+    p.require_ax(0x0180)  # 83 would sign-extend the immediate and leave AX 0080h
+    p.ax(0x0180)
+    p.emit(0x82, 0xF8, 0x80)  # 82 cmp al, 80h: equal
+    p.fail_if(JNZ)
+
+
+def check_wait(p):
+    p.word(0xBB, 0x1111)
+    p.emit(0x9B)  # wait (hand/wait)
+    p.word(0xB9, 0x2222)
+    p.emit(0x9B)
+    p.require_bx(0x1111)
+    p.require_cx(0x2222)
+
+
+def check_fpo(p):
+    p.far = True
+    p.mov_reg(SI, SP)
+    p.word(0xBD, ENTER_BASE)  # BP for the memory operands
+    p.ax(0x1234)
+    p.word(0xBB, 0x5678)
+    p.word(0xB9, 0x9ABC)
+    p.word(0xBA, 0xDEF0)
+    p.emit(0xD8, 0x46, 0x40)  # mod 1, one displacement byte; 40h would be INC AX if run (hand/fpo1-d8-mod1)
+    p.emit(0xD9, 0x86, 0x34, 0x12)  # mod 2, two displacement bytes; 34h 12h would be XOR AL,12h (hand/fpo1-d9-mod2)
+    p.emit(0xDB, 0x07)  # mod 0, no displacement; 07h would be POP ES (hand/fpo1-db-mod0)
+    p.emit(0xDC, 0xC1)  # mod 3, the ModRM byte only (hand/fpo1-reg-dc)
+    p.require_ax(0x1234)
+    p.require_bx(0x5678)
+    p.require_cx(0x9ABC)
+    p.require_dx(0xDEF0)
+    p.cmp_reg(SI, SP)
+    p.fail_if(JNZ)
+
+
 CHECKS = {
     "cbw": check_cbw, "cwd": check_cwd, "xlat": check_xlat, "cmc": check_cmc,
     "stc": check_stc, "sahf": check_sahf, "lahf": check_lahf, "in-ax-dx": check_in_ax_dx,
@@ -546,6 +584,7 @@ CHECKS = {
     "das": check_das, "aaa": check_aaa, "aas": check_aas, "aam": check_aam, "aad": check_aad,
     "div": check_div, "idiv": check_idiv, "div-err": check_div_err, "bound": check_bound,
     "push-sp": check_push_sp, "pop-rm": check_pop_rm, "enter": check_enter, "ins": check_ins, "outs": check_outs,
+    "alu-imm": check_alu_imm, "wait": check_wait, "fpo": check_fpo,
 }
 
 

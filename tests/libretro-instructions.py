@@ -18,7 +18,7 @@ ROWS = {name: position for position, name in enumerate(
     ("cbw", "cwd", "xlat", "cmc", "stc", "sahf", "lahf", "in-ax-dx", "int3", "pushf", "popf", "int-n", "into", "rep", "lock", "trap",
      "das", "aaa", "aas", "aam", "aad",
      "div", "idiv", "div-err", "bound",
-     "push-sp", "pop-rm", "enter", "ins", "outs"))}
+     "push-sp", "pop-rm", "enter", "ins", "outs", "alu-imm", "wait", "fpo"))}
 ROWS_PER_COLUMN = (len(ROWS) + 1) // 2
 
 
