@@ -37,10 +37,12 @@ static awb_status load_cart(awb_machine *m, const void *data, size_t size, bool 
         memcpy(large_rom, rom, size);
     }
     if (m->large_rom) allocator.deallocate(allocator.context, m->large_rom);
+    bool headphones_connected = m->headphones_connected;
     uint16_t console[EEPROM_WORDS];
     memcpy(console, m->eeprom, sizeof(console));
     memset(m, 0, sizeof(*m));
     memcpy(m->eeprom, console, sizeof(console));
+    m->headphones_connected = headphones_connected;
     m->allocator = allocator;
     m->large_rom = large_rom;
     m->rom_mask = size - 1;

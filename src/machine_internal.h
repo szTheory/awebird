@@ -6,9 +6,18 @@
 enum { MONO_RAM_BYTES = 0x4000, COLOR_RAM_BYTES = 0x10000, LINE_CLOCKS = 256, FRAME_LINES = 159 };
 enum { RESET_ADDRESS = 0xffff0, FIRMWARE_LOCKOUT = 1, COLOR_MODEL = 2, COLOR_MODE = 0x80 };
 enum { EEPROM_WORDS = 64 };
-enum { IRQ_LINE_MATCH = 0x10, IRQ_VBLANK = 0x40 };
+enum { IRQ_LINE_MATCH = 0x10, IRQ_VBLANK = 0x40, IRQ_HBLANK_TIMER = 0x80 };
+enum {
+    TIMER_CONTROL = 0xa2, HBLANK_RELOAD_LO = 0xa4, HBLANK_RELOAD_HI = 0xa5,
+    HBLANK_COUNTER_LO = 0xa8, HBLANK_COUNTER_HI = 0xa9,
+    HBLANK_COUNTDOWN = 1, HBLANK_REPEAT = 2
+};
 
 enum { AX, CX, DX, BX, SP, BP, SI, DI };
+
+typedef struct {
+    unsigned position, clocks;
+} awb_wave;
 
 typedef struct {
     uint16_t r[8];
@@ -43,8 +52,9 @@ struct awb_machine {
     uint32_t buttons;
     unsigned line, dot, cycles_left, audio_index;
     unsigned dma_word_clocks;
-    unsigned wave_position, wave_clocks;
-    bool loaded, portrait, faulted, sphinx;
+    awb_wave waves[4];
+    uint16_t noise_lfsr;
+    bool loaded, portrait, faulted, sphinx, headphones_connected;
 };
 
 static inline bool awb_color_mode(const awb_machine *m)

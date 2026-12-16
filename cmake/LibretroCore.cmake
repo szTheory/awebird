@@ -35,6 +35,8 @@ if(BUILD_TESTING)
   set(AWB_CHIPS1_FIXTURE "" CACHE FILEPATH "Path to the pinned Chips1 Arrow Test fixture")
   add_test(NAME libretro_abi COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-abi.py"
     "$<TARGET_FILE:awebird_libretro>" "${landscape}" "${portrait}" "${sram_cart}" "${AWB_METIS_FIRMWARE}")
+  add_test(NAME libretro_audio COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-audio.py"
+    "$<TARGET_FILE:awebird_libretro>")
   if(AWB_METIS_FIRMWARE)
     set(menu_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-menu.ws")
     add_custom_command(OUTPUT "${menu_cart}"

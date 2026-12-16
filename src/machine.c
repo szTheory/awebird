@@ -37,6 +37,11 @@ void awb_destroy(awb_machine *m)
     m->allocator.deallocate(m->allocator.context, m);
 }
 
+void awb_set_headphones_connected(awb_machine *m, bool connected)
+{
+    if (m) m->headphones_connected = connected;
+}
+
 bool awb_is_portrait(const awb_machine *m)
 {
     return m && m->portrait;
@@ -77,6 +82,22 @@ static void begin_line(awb_machine *m)
     if (m->line < AWB_HEIGHT) awb_render_line(m);
 }
 
+static void tick_hblank_timer(awb_machine *m)
+{
+    unsigned counter = m->ports[HBLANK_COUNTER_LO] | (unsigned)m->ports[HBLANK_COUNTER_HI] << 8;
+    if (!counter) return;
+    if (--counter == 0) {
+        m->ports[0xb4] |= (uint8_t)(m->ports[0xb2] & IRQ_HBLANK_TIMER);
+        if (m->ports[TIMER_CONTROL] & HBLANK_REPEAT)
+            counter = m->ports[HBLANK_RELOAD_LO] | (unsigned)m->ports[HBLANK_RELOAD_HI] << 8;
+    }
+    /* The enable bit gates writeback. An expiry at count one can still latch. */
+    if (m->ports[TIMER_CONTROL] & HBLANK_COUNTDOWN) {
+        m->ports[HBLANK_COUNTER_LO] = (uint8_t)counter;
+        m->ports[HBLANK_COUNTER_HI] = (uint8_t)(counter >> 8);
+    }
+}
+
 awb_status awb_run_frame(awb_machine *m, uint32_t buttons, const awb_frame **frame)
 {
     if (!frame) return AWB_INVALID_ARGUMENT;
@@ -89,6 +110,7 @@ awb_status awb_run_frame(awb_machine *m, uint32_t buttons, const awb_frame **fra
     m->audio_index = 0;
     do {
         if (m->dot == 0) begin_line(m);
+        if (m->dot == AWB_WIDTH) tick_hblank_timer(m);
         if (m->cycles_left || !awb_tick_dma(m)) {
             if (!m->cycles_left) {
                 m->cycles_left = awb_cpu_step(m);

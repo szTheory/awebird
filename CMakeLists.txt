@@ -331,6 +331,12 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
     -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake"
     -- $<TARGET_FILE:awebird-audio-speaker-muted> "${speaker_cart}")
 
+  add_executable(awebird-hblank-timer tests/hblank-timer.c)
+  target_include_directories(awebird-hblank-timer PRIVATE src)
+  target_link_libraries(awebird-hblank-timer PRIVATE awebird)
+  awb_warnings(awebird-hblank-timer)
+  add_test(NAME hblank_timer COMMAND awebird-hblank-timer)
+
   add_executable(awebird-color-machine tests/color-machine.c)
   target_include_directories(awebird-color-machine PRIVATE src)
   target_link_libraries(awebird-color-machine PRIVATE awebird)

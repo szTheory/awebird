@@ -41,7 +41,7 @@ void trace_audio_frame(const awb_machine *machine, const awb_frame *frame, unsig
             " ch1_headphone_route=%d ports80_95=", number, machine->execution.clocks,
             machine->buttons, ports[0x90], ports[0x91], (unsigned)ports[0x8f] * 64,
             2048u - (ports[0x80] | ((ports[0x81] & 7u) << 8)),
-            machine->wave_position, machine->wave_clocks, (ports[0x90] & 1) != 0,
+            machine->waves[0].position, machine->waves[0].clocks, (ports[0x90] & 1) != 0,
             (ports[0x90] & 1) != 0 && (ports[0x91] & 8) != 0);
     for (unsigned port = 0x80; port <= 0x95; ++port) fprintf(audio_output, "%02x", ports[port]);
     fputs(" wave_sha256=", audio_output);

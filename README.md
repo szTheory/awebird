@@ -333,21 +333,27 @@ interrupt support.
 The native profile keeps `behavior_revision` at 1. Its new `build_id`
 identifies the UART behavior change.
 
-## Channel 1 speaker output
+## WonderSwan audio
 
-Channel 1 can now reach the mono speaker path when port 91 enables the
-speaker with headphones disabled. The mixer adds both volume-weighted
-outputs, applies the speaker shift and keeps the low eight bits. The mixer
-scales the DAC code by 128 into signed 16-bit PCM and sends it to both
-channels at the existing 48 kHz cadence. An
-authored cartridge checks the four shifts, mute, wrapping and the existing
-stereo path across frame boundaries. [WSdev Sound](https://ws.nesdev.org/wiki/Sound) ·
-[WStech 2.3](https://www.zophar.net/fileuploads/2/10805ixdtg/wstech23.txt)
+The mixer samples the four wavetable channels, channel 4 noise, and
+channel 2 direct PCM. For mono output it sums both sides, applies the
+guest-selected speaker shift and keeps the low eight bits of the DAC code.
+Stereo output takes precedence when both output bits are set. The existing
+48 kHz callback cadence and the channel 1 speaker and stereo paths have
+generated regression coverage. Active sweep, master volume, analog
+filtering and Color-specific audio are outside this coverage.
+[Sound registers](https://ws.nesdev.org/wiki/Sound)
 
-Headphone output still takes precedence when both output bits are set.
-Plug sensing, master volume, analog filtering and the other sound channels
-remain outside this change. The native profile keeps `behavior_revision`
-at 1, and `build_id` identifies the implementation change.
+In libretro, **Virtual headphones** reports the accessory state to the
+guest. The default is **disconnected**. To try a game's headphone route,
+select **connected** and reload content. The game controls which guest
+output to enable. Your physical audio device is selected by the frontend.
+
+The core also models the HBlank timer used by guest sound drivers. It
+reloads on writes to the reload registers, ticks once per scanline, and
+latches an enabled interrupt at expiry. The countdown control gates
+counter writeback. The VBlank timer remains outside this implementation.
+[Timer registers](https://ws.nesdev.org/wiki/Timers)
 
 ## License
 

@@ -123,6 +123,7 @@ void retro_set_environment(retro_environment_t cb)
     static const struct retro_variable options[] = {
         {"awebird_boot", "Boot path (restart required); firmware|direct"},
         {"awebird_model", "Console model (reload content); original|color"},
+        {"awebird_headphones", "Virtual headphones (reload content); disconnected|connected"},
         {"awebird_orientation", "Display orientation; auto|landscape|portrait"},
         {NULL, NULL}
     };
@@ -200,6 +201,8 @@ bool retro_load_game(const struct retro_game_info *game)
         error = "Could not allocate emulator state";
     } else {
         memcpy(rom, game->data, game->size);
+        const char *headphones = option("awebird_headphones");
+        awb_set_headphones_connected(candidate, headphones && strcmp(headphones, "connected") == 0);
         awb_status status = load_machine(candidate, rom, game->size);
         if (status != AWB_OK) error = awb_status_string(status);
     }
