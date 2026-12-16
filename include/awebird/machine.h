@@ -84,6 +84,9 @@ awb_status awb_import_sram(awb_machine *machine, const void *bytes, size_t size)
 awb_status awb_copy_sram(const awb_machine *machine, void *bytes, size_t size);
 awb_boot awb_get_boot(const awb_machine *machine);
 bool awb_is_portrait(const awb_machine *machine);
+/* Set the virtual accessory state visible to the guest, including during boot.
+ * It persists across cartridge loads. The guest controls audio routing. */
+void awb_set_headphones_connected(awb_machine *machine, bool connected);
 /* Output remains owned by the machine until the next load, run or destroy. */
 awb_status awb_run_frame(awb_machine *machine, uint32_t buttons, const awb_frame **frame);
 /* SPHINX video is XRGB8888 in guest raster order. The original model returns NULL.

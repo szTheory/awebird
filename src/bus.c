@@ -108,6 +108,9 @@ uint8_t awb_in(const awb_machine *m, uint8_t port)
         return (uint8_t)(control | (uart_tx_busy(m) ? 0 : UART_TX_READY));
 #endif
     }
+    if (port == 0x91) return (uint8_t)(m->ports[port] | (m->headphones_connected ? 0x80 : 0));
+    if (port == 0x92) return (uint8_t)m->noise_lfsr;
+    if (port == 0x93) return (uint8_t)(m->noise_lfsr >> 8);
     if (port == 0xb5) {
         uint8_t select = m->ports[port];
         unsigned rows = 0;
@@ -167,6 +170,19 @@ void awb_out(awb_machine *m, uint8_t port, uint8_t value)
         break;
     case 0x60: if (!m->sphinx) return; break;
     case 0x62: if (!m->sphinx) return; value &= 1; break;
+    case 0x8e:
+        if (value & 8) m->noise_lfsr = 0;
+        value &= 0x17;
+        break;
+    case 0x91: value &= 0x0f; break;
+    case 0x92: case 0x93: return;
+    case HBLANK_RELOAD_LO:
+    case HBLANK_RELOAD_HI:
+        m->ports[port] = value;
+        m->ports[HBLANK_COUNTER_LO] = m->ports[HBLANK_RELOAD_LO];
+        m->ports[HBLANK_COUNTER_HI] = m->ports[HBLANK_RELOAD_HI];
+        return;
+    case HBLANK_COUNTER_LO: case HBLANK_COUNTER_HI: return;
     case 0xa0:
         if (m->boot.firmware_supplied && !m->boot.firmware_locked && (value & FIRMWARE_LOCKOUT)) {
             m->boot.firmware_locked = true;
