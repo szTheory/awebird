@@ -492,7 +492,7 @@ static bool is_prefix(unsigned opcode)
 /* Steps one instruction from a full CPU reset, then returns memory to zero. */
 static bool probe(awb_machine *machine, bool nonzero, uint8_t first, uint8_t second)
 {
-    static const awb_cpu zero, busy = {
+    static const awb_cpu zero = {0}, busy = {
         .r = {0x1234, 0x0003, 0x0056, 0x0200, 0x1000, 0x0300, 0x0400, 0x0500},
         .cs = 0x1000, .ds = 0x2000, .es = 0x3000, .ss = 0x4000, .ip = 0x0100, .flags = 0xf002
     };
