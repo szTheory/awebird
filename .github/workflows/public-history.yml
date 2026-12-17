@@ -5,6 +5,7 @@ on:
     branches: [main]
     tags: ["*"]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -45,3 +46,17 @@ jobs:
           cmake -S tools/trace -B build-trace -DCMAKE_BUILD_TYPE=Release -DAWB_BUILD_TRACE=ON
           cmake --build build-trace --parallel 2
           ctest --test-dir build-trace --output-on-failure
+
+  # The only check branch protection should name. Jobs can be added, renamed or
+  # split above without touching repository settings.
+  required:
+    needs: [private-paths, diagnostic]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ]; done
