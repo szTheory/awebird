@@ -274,10 +274,9 @@ def check(args, firmware_digests, baseline, required, results, corrections, appl
     return 0
 
 
-PERTURB_NAMES = {"audio": "diag-landscape-direct", "save": "sram-write",
-                 "stale-correction": "diag-landscape-direct",
-                 "wrong-correction": "diag-landscape-direct",
-                 "accepted-correction": "diag-landscape-direct"}
+# The audio self-tests need a script whose audio has no recorded correction.
+PERTURB_NAMES = {"audio": "menu", "save": "sram-write", "stale-correction": "menu",
+                 "wrong-correction": "menu", "accepted-correction": "menu"}
 
 
 def perturb(required, kind, corrections):
@@ -349,13 +348,13 @@ def main():
     if args.capture:
         return capture(args, firmware_digests, results)
     applied = []
-    if args.perturb == "accepted-correction" and "diag-landscape-direct" in results:
+    if args.perturb == "accepted-correction" and "menu" in results:
         # The candidate is the run itself, so the correction must be accepted.
-        corrections.append({"script": "diag-landscape-direct", "stream": "audio",
-                            "reason": "self-test", "candidate": results["diag-landscape-direct"]["audio"]})
+        corrections.append({"script": "menu", "stream": "audio",
+                            "reason": "self-test", "candidate": results["menu"]["audio"]})
     status = check(args, firmware_digests, baseline, required, results, corrections, applied)
     if args.perturb == "accepted-correction" and (
-            status != 0 or ("diag-landscape-direct", "audio") not in applied):
+            status != 0 or ("menu", "audio") not in applied):
         print("replay mismatch: accepted-correction self-test did not apply the correction",
               file=sys.stderr)
         return 1
