@@ -30,7 +30,8 @@ jobs:
         run: |
           run=true
           if [ "$EVENT" = schedule ]; then
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/platforms.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+            # A pull_request run tests a merge ref, so it does not count.
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/platforms.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '[.workflow_runs[] | select(.event != "pull_request")] | length')
             if [ "$passed" -gt 0 ]; then run=false; fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
@@ -88,3 +89,23 @@ jobs:
         run: cmake -S . -B build -DAWB_METIS_FIRMWARE="$PWD/firmware/ipl_aswan.bin" -DAWB_METIS_COLOR_FIRMWARE="$PWD/firmware/ipl_sphinx.bin"
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
+
+  # A skipped job would otherwise read as success to a caller such as Release.
+  verdict:
+    needs: [firmware, macos, windows]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RUN: ${{ needs.firmware.outputs.run }}
+          FIRMWARE: ${{ needs.firmware.result }}
+          MACOS: ${{ needs.macos.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "firmware=$FIRMWARE macos=$MACOS windows=$WINDOWS run=$RUN"
+          [ "$FIRMWARE" = success ]
+          if [ "$EVENT" = schedule ] && [ "$RUN" = false ]; then exit 0; fi
+          [ "$MACOS" = success ]
+          [ "$WINDOWS" = success ]

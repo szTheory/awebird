@@ -4,6 +4,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run every gate and check, but leave the release a draft
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           [ "$REF_TYPE" = tag ] || { echo "Run this workflow on a tag."; exit 1; }
@@ -38,4 +44,7 @@ jobs:
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir assets
           test -f "assets/awebird-$TAG-linux-x86_64.zip"
           (cd assets && grep -q " \*\?awebird-$TAG-linux-x86_64.zip\$" SHA256SUMS && sha256sum -c SHA256SUMS)
+          # The tag must still name the commit the gates tested.
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA" ]
+          if [ "$DRY_RUN" = true ]; then echo "Dry run: the draft stays unpublished."; exit 0; fi
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false
