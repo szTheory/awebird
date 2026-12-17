@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from libretro_frontend import Frontend
+from libretro_frontend import AvInfo, Frontend
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from wonderswan_rom import Program, cartridge
@@ -56,6 +56,37 @@ def capture(library, root, mode, route, *, detect=False, connected=False, loud=N
             assert samples == tuple(zip(front.sound[::2], front.sound[1::2]))
         assert not front.messages
         return samples
+    finally:
+        front.close()
+
+
+def paced(library, root, rate, calls, *, reset=False):
+    """Returns the declared frame rate and every sample submitted over some calls."""
+    cart = root / "paced.ws"
+    cart.write_bytes(fixture(0x88, 1))  # Noise, so a lost or repeated sample shows.
+    front = Frontend(library, root, False, options={b"awebird_frame_rate": rate})
+    try:
+        assert front.load(cart), front.messages
+        info = AvInfo()
+        front.lib.retro_get_system_av_info(info)
+
+        def run():
+            sound, sizes = [], set()
+            for _ in range(calls):
+                polled = front.polled
+                front.frame = front.sound = None
+                front.lib.retro_run()
+                assert front.frame is not None and front.polled == polled + 1, front.messages
+                sizes.add(len(front.sound) // 2)
+                sound += front.sound
+            return sound, sizes
+
+        sound, sizes = run()
+        if reset:
+            front.lib.retro_reset()
+            assert run() == (sound, sizes)
+        assert not front.messages
+        return info.timing.fps, sizes, sound
     finally:
         front.close()
 
@@ -118,3 +149,10 @@ if __name__ == "__main__":
         first = next((i for i, value in enumerate(samples) if value), -1)
         assert 11 <= first < 16, first
         assert set(samples[first:]) == {4096}
+
+        # 60 Hz presentation is the same sample stream, cut into 800 per call.
+        native_fps, native_sizes, native = paced(library, root, b"native", 53)
+        fps, sizes, sound = paced(library, root, b"60 Hz", 42, reset=True)
+        assert (native_fps, native_sizes) == (3072000 / 40704, {636})
+        assert (fps, sizes) == (60.0, {800})
+        assert sound == native[:len(sound)] and len(set(sound)) > 1

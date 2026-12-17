@@ -344,6 +344,11 @@ generated regression coverage. Active sweep, master volume, analog
 filtering and Color-specific audio are outside this coverage.
 [Sound registers](https://ws.nesdev.org/wiki/Sound)
 
+**Frame rate** chooses how libretro presents the console's 75.47 frames per
+second. **native** (the default) shows every frame. **60 Hz** is for a 60 Hz
+display: each call submits 800 samples, running one or two console frames, so
+game speed and pitch stay the same and some frames are not shown.
+
 In libretro, **Virtual headphones** reports the accessory state to the
 guest. The default is **disconnected**. To try a game's headphone route,
 select **connected** and reload content. The game controls which guest
