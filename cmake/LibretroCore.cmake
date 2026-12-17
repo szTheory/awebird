@@ -108,16 +108,16 @@ if(BUILD_TESTING)
     awb_replay_rejects(replay_rejects_missing awebird_libretro
       "replay missing: menu did not run" --drop menu)
     awb_replay_rejects(replay_rejects_audio awebird_libretro
-      "replay mismatch: diag-landscape-direct: audio differs" --perturb audio)
+      "replay mismatch: menu: audio differs" --perturb audio)
     awb_replay_rejects(replay_rejects_save awebird_libretro
       "replay mismatch: sram-write: save bytes differ" --perturb save)
     # A correction is the only way a recorded digest may differ: a stale one and
     # one whose candidate is not the run fail, and a matching one is accepted.
     awb_replay_rejects(replay_rejects_stale_correction awebird_libretro
-      "replay mismatch: diag-landscape-direct: audio correction is stale"
+      "replay mismatch: menu: audio correction is stale"
       --perturb stale-correction)
     awb_replay_rejects(replay_rejects_wrong_correction awebird_libretro
-      "replay mismatch: diag-landscape-direct: audio differs from baseline and the correction candidate does not match"
+      "replay mismatch: menu: audio differs from baseline and the correction candidate does not match"
       --perturb wrong-correction)
     # No pass-pattern property: CTest then requires exit status 0.
     add_test(NAME replay_accepts_correction COMMAND ${replay_tool}
