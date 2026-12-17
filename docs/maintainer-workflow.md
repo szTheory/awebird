@@ -37,7 +37,8 @@ for a branch that changes platform-specific code.
 Publish only through the Release workflow. Tag the commit, create a draft
 release for the tag with the Linux x86_64 archive and `SHA256SUMS`, then run
 `gh workflow run release.yml --ref <tag>`. It publishes the draft only after
-the Linux, macOS and Windows checks pass on that tag. GitHub does not stop a
+the Linux, macOS and Windows checks pass on that tag. Add `-f dry_run=true` to
+rehearse everything except publishing. GitHub does not stop a
 maintainer from publishing by hand.
 
 ## Private stall tracing
