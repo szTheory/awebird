@@ -94,10 +94,10 @@ def check_audio(directory, sample, trace, plain_state, traced_state):
             sign = 0 if elapsed <= 0 else (-1 if (elapsed // 128) % 32 < 16 else 1)
             if sign:
                 nonzero.append(index)
-            expected += struct.pack("<hh", sign * 11520, sign * 4800)
+            expected += struct.pack("<hh", sign * 5760, sign * 2400)
         if samples != {"frame": str(frame), "samples": "636", "nonzero": str(len(nonzero)),
                        "first": str(nonzero[0]), "last": str(nonzero[-1]),
-                       "left": "-11520:11520", "right": "-4800:4800",
+                       "left": "-5760:5760", "right": "-2400:2400",
                        "sha256": hashlib.sha256(expected).hexdigest()}:
             raise SystemExit(f"incorrect tone summary for frame {frame}: {samples}")
 

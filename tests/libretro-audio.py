@@ -10,12 +10,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from wonderswan_rom import Program, cartridge
 
 
-def fixture(mode, route, *, detect=False):
+def fixture(mode, route, *, detect=False, loud=None):
     p = Program()
     p.ds(0)
     p.out(0x8F, 0x50)
-    for channel, nibble in enumerate((1, 3, 9, 15)):
-        p.out(0x88 + channel, (0, 0x21, 0x13, 0x11)[channel])
+    nibbles = (1, 3, 9, 15) if loud is None else (loud,) * 4
+    volumes = (0, 0x21, 0x13, 0x11) if loud is None else (0xFF,) * 4
+    for channel, nibble in enumerate(nibbles):
+        p.out(0x88 + channel, volumes[channel])
         for offset in range(0, 16, 2):
             p.store(0x1400 + channel * 16 + offset, nibble * 0x1111)
     if mode & 0x20:
@@ -36,9 +38,9 @@ def fixture(mode, route, *, detect=False):
     return cartridge(p, b"AWBDIAG1")
 
 
-def capture(library, root, mode, route, *, detect=False, connected=False):
+def capture(library, root, mode, route, *, detect=False, connected=False, loud=None):
     cart = root / "audio.ws"
-    cart.write_bytes(fixture(mode, route, detect=detect))
+    cart.write_bytes(fixture(mode, route, detect=detect, loud=loud))
     front = Frontend(library, root, False, options={
         b"awebird_headphones": b"connected" if connected else b"disconnected",
     })
@@ -96,19 +98,23 @@ if __name__ == "__main__":
         root = Path(scratch)
         # Channel 1 has zero volume. Each of the other three uses its own wave and gain.
         assert set(capture(library, root, 0x0F, 1)) == {(75 * 128, 75 * 128)}
-        assert set(capture(library, root, 0x0F, 8)) == {(0, 15 * 64)}
+        assert set(capture(library, root, 0x0F, 8)) == {(0, 15 * 32)}
         assert set(capture(library, root, 0x0F, 0)) == {(0, 0)}
+        # Four channels at full volume must stay inside the 16-bit range.
+        for nibble in (0, 15):
+            ((left, right),) = set(capture(library, root, 0x0F, 8, loud=nibble))
+            assert -32768 < left < 32767 and left == right, (nibble, left, right)
         # Noise replaces the constant channel-4 wave with two reproducible levels.
         noise = capture(library, root, 0x88, 1)
         assert set(noise) == {(0, 0), (3840, 3840)}
         assert noise == capture(library, root, 0x88, 1)
         # Direct voice output works without the channel-2 wavetable enable bit.
         assert set(capture(library, root, 0x20, 5)) == {(9216, 9216)}
-        assert set(capture(library, root, 0x20, 8)) == {(8192, 4096)}
+        assert set(capture(library, root, 0x20, 8)) == {(4096, 2048)}
         assert set(capture(library, root, 0x02, 1, detect=True)) == {(1152, 1152)}
-        assert set(capture(library, root, 0x02, 1, detect=True, connected=True)) == {(-1152, -576)}
+        assert set(capture(library, root, 0x02, 1, detect=True, connected=True)) == {(-576, -288)}
         assert set(timer_tone(library, root, 0)) == {0}
         samples = timer_tone(library, root, 0x80)
         first = next((i for i, value in enumerate(samples) if value), -1)
         assert 11 <= first < 16, first
-        assert set(samples[first:]) == {8192}
+        assert set(samples[first:]) == {4096}
