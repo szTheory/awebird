@@ -24,6 +24,22 @@ with synthetic or rights-cleared inputs. An owner-local gameplay run is a
 separate manual check and can yield a minimized public regression without
 publishing the original content or log.
 
+## CI and releases
+
+Pull requests run Linux only. Branch protection for `main` should require the
+single status check `required`.
+
+The Platform checks workflow covers macOS, and Windows for the machine and its
+tests (the libretro core needs a POSIX host). It runs nightly when `main` has
+changed and on demand: `gh workflow run platforms.yml --ref <branch>`. Run it
+for a branch that changes platform-specific code.
+
+Publish only through the Release workflow. Tag the commit, create a draft
+release for the tag with the Linux x86_64 archive and `SHA256SUMS`, then run
+`gh workflow run release.yml --ref <tag>`. It publishes the draft only after
+the Linux, macOS and Windows checks pass on that tag. GitHub does not stop a
+maintainer from publishing by hand.
+
 ## Private stall tracing
 
 Keep owner cartridge bytes, header bytes, screenshots, traces, file digests,

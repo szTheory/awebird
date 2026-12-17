@@ -1,0 +1,41 @@
+# The only route that publishes a release. Create the tag and a draft release
+# with its assets, then: gh workflow run release.yml --ref <tag>
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    uses: ./.github/workflows/public-history.yml
+
+  platforms:
+    uses: ./.github/workflows/platforms.yml
+    permissions:
+      contents: read
+      actions: read
+
+  # A failed or skipped dependency skips this job, so nothing is published.
+  publish:
+    needs: [linux, platforms]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the tag's draft release if every expected asset is present
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          [ "$REF_TYPE" = tag ] || { echo "Run this workflow on a tag."; exit 1; }
+          [ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir assets
+          test -f "assets/awebird-$TAG-linux-x86_64.zip"
+          (cd assets && grep -q " \*\?awebird-$TAG-linux-x86_64.zip\$" SHA256SUMS && sha256sum -c SHA256SUMS)
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false

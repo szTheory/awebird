@@ -1,0 +1,90 @@
+# macOS and Windows. Pull requests are Linux only; these run nightly when main
+# has changed, by hand, before a release, and on changes to this file.
+name: Platform checks
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths: [".github/workflows/platforms.yml", ".github/workflows/release.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      # Only a scheduled run may skip, and only for a commit that already passed.
+      - name: Skip an unchanged scheduled run
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/platforms.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+            if [ "$passed" -gt 0 ]; then run=false; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Build pinned Metis ASWAN and SPHINX firmware
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends nasm
+          metis="$(mktemp -d)"
+          git -C "$metis" init --quiet
+          git -C "$metis" fetch --quiet --depth 1 https://github.com/asiekierka/metis-ipl.git 2eb5a7c1d25d903e529236b463d48c3a4c761d97
+          git -C "$metis" checkout --quiet --detach FETCH_HEAD
+          make -C "$metis" ipl_aswan.bin ipl_sphinx.bin
+          mkdir firmware
+          cp "$metis/ipl_aswan.bin" "$metis/ipl_sphinx.bin" firmware/
+      - if: steps.changed.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: metis-firmware
+          path: firmware/
+          retention-days: 1
+
+  macos:
+    needs: firmware
+    if: needs.firmware.outputs.run == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: metis-firmware
+          path: firmware
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBFUTURO=ON -DAWB_ENABLE_LIBRETRO=ON -DAWB_METIS_FIRMWARE="$PWD/firmware/ipl_aswan.bin" -DAWB_METIS_COLOR_FIRMWARE="$PWD/firmware/ipl_sphinx.bin"
+      - run: cmake --build build --parallel 3
+      - run: ctest --test-dir build --output-on-failure
+
+  windows:
+    needs: firmware
+    if: needs.firmware.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: metis-firmware
+          path: firmware
+      # The libretro core needs a POSIX host, so Windows covers the machine only.
+      - shell: bash
+        run: cmake -S . -B build -DAWB_METIS_FIRMWARE="$PWD/firmware/ipl_aswan.bin" -DAWB_METIS_COLOR_FIRMWARE="$PWD/firmware/ipl_sphinx.bin"
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure
