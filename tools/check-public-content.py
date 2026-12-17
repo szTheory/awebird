@@ -13,7 +13,12 @@ DUMP = re.compile(
     rb"(?:[0-9a-fA-F]{2,8}\s+){3,}[0-9a-fA-F]{2,8}\b"
     rb"|(?:[0-9a-fA-F]{2}\s+){7,}[0-9a-fA-F]{2}(?:\s|$))"
 )
-HOME_PATH = re.compile(rb"/(?:Users|home)/[A-Za-z0-9._-]+/")
+# A personal home directory. A preceding word character means a URL or a
+# relative path; /home/runner is the hosted CI account.
+HOME_PATH = re.compile(
+    rb"(?<![A-Za-z0-9_.-])/(?:Users|home)/(?!runner(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+"
+    rb"|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+"
+)
 ALLOWLIST = "tools/public-digest-allowlist.json"
 DIFF_FLAGS = ("--no-renames", "--no-ext-diff", "--no-textconv", "--unified=0")
 
