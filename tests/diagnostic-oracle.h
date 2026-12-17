@@ -64,7 +64,7 @@ static void check_tone(const int16_t *pcm)
     unsigned previous_edge = 0, edges = 0;
     for (unsigned i = 50; i < 636; ++i) {
         int16_t left = pcm[2 * i], right = pcm[2 * i + 1];
-        CHECK((left == 11520 && right == 4800) || (left == -11520 && right == -4800));
+        CHECK((left == 5760 && right == 2400) || (left == -5760 && right == -2400));
         if (i > 50 && left != pcm[2 * (i - 1)]) {
             if (edges) CHECK(i - previous_edge == 32);
             previous_edge = i;

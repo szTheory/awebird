@@ -76,8 +76,9 @@ void awb_tick_audio(awb_machine *m)
     }
 
     if (stereo) {
-        left *= 64;
-        right *= 64;
+        /* Four full-scale channels reach 900; 32 keeps that inside 16 bits. */
+        left *= 32;
+        right *= 32;
     } else {
 #ifdef AWB_TEST_MUTE_SPEAKER
         left = right = 0;

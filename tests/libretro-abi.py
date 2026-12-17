@@ -28,7 +28,7 @@ def video_input(library, landscape, portrait, root):
             front.expect_pixel(0, 40, 170)
             front.expect_pixel(39, 40, 170)
             front.expect_pixel(46, 40, 170)
-            assert {-11520, 11520} <= set(front.sound[::2])
+            assert {-5760, 5760} <= set(front.sound[::2])
             front.options[b"awebird_orientation"] = b"landscape" if initially_portrait else b"portrait"
             front.changed = True
             front.step()
