@@ -40,7 +40,7 @@ ctest --test-dir build-native --output-on-failure
 cmake --install build-native --prefix /path/to/local-install
 ```
 
-The build fetches [libfuturo at a fixed revision](https://github.com/szTheory/libfuturo/tree/ee59aae281ff2d21a157c5aa2377197994fec559)
+The build fetches [libfuturo at a fixed revision](https://github.com/szTheory/libfuturo/tree/3a7e6f613ff6fd3262dce5f5b32391694c54de44)
 and compiles its dispatcher with the AweBird profiles. For an offline
 build, pass `-DAWB_LIBFUTURO_SOURCE=/path/to/clean/pinned/checkout`. The CTest
 qualification builds one consumer from source and a fresh consumer after

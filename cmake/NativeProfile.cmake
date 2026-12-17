@@ -1,7 +1,7 @@
 include(GNUInstallDirs)
 find_package(Git REQUIRED)
 set(AWB_LIBFUTURO_SOURCE "" CACHE PATH "Local checkout of the pinned libfuturo SDK")
-set(sdk_revision ee59aae281ff2d21a157c5aa2377197994fec559)
+set(sdk_revision 3a7e6f613ff6fd3262dce5f5b32391694c54de44)
 if(AWB_LIBFUTURO_SOURCE)
   execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${AWB_LIBFUTURO_SOURCE}" rev-parse HEAD
     OUTPUT_VARIABLE sdk_head OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
