@@ -25,6 +25,15 @@ static struct {
     bool cold_boot, sphinx, faulted, portrait, software_rotation, geometry_ready;
 } session = {.backing = {.lock = -1}};
 
+/* 60 Hz presentation: each call submits exactly PACED_FRAMES samples, running
+ * as many machine frames as that takes. The buffer holds the remainder. */
+enum { PACED_FRAMES = AWB_AUDIO_HZ / 60 };
+static struct {
+    bool enabled;
+    unsigned count;
+    int16_t samples[(PACED_FRAMES + AWB_AUDIO_FRAMES) * AWB_AUDIO_CHANNELS];
+} paced;
+
 static bool controller_enabled = true;
 static uint32_t pixels[AWB_WIDTH * AWB_HEIGHT];
 
@@ -124,6 +133,7 @@ void retro_set_environment(retro_environment_t cb)
         {"awebird_boot", "Boot path (restart required); firmware|direct"},
         {"awebird_model", "Console model (reload content); original|color"},
         {"awebird_headphones", "Virtual headphones (reload content); disconnected|connected"},
+        {"awebird_frame_rate", "Frame rate (reload content); native|60 Hz"},
         {"awebird_orientation", "Display orientation; auto|landscape|portrait"},
         {NULL, NULL}
     };
@@ -160,7 +170,8 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
 {
     *info = (struct retro_system_av_info){
         .geometry = geometry(),
-        .timing = {.fps = (double)AWB_CLOCK_HZ / AWB_FRAME_CLOCKS, .sample_rate = AWB_AUDIO_HZ}
+        .timing = {.fps = paced.enabled ? 60.0 : (double)AWB_CLOCK_HZ / AWB_FRAME_CLOCKS,
+                   .sample_rate = AWB_AUDIO_HZ}
     };
 }
 
@@ -225,6 +236,9 @@ bool retro_load_game(const struct retro_game_info *game)
     session.backing = backing;
     session.faulted = false;
     session.geometry_ready = false;
+    const char *rate = option("awebird_frame_rate");
+    paced.enabled = rate && strcmp(rate, "60 Hz") == 0;
+    paced.count = 0;
     update_orientation();
     return true;
 }
@@ -268,6 +282,7 @@ void retro_reset(void)
     if (status == AWB_OK && has_sram) status = awb_import_sram(session.machine, sram, sizeof(sram));
     if (status != AWB_OK) report(awb_status_string(status));
     session.faulted = status != AWB_OK;
+    paced.count = 0;
 }
 
 static uint32_t sample_buttons(void)
@@ -301,29 +316,56 @@ static void publish_video(const awb_frame *frame)
     video(pixels, width, height, width * sizeof(*pixels));
 }
 
+static const awb_frame *run_machine_frame(uint32_t buttons)
+{
+    const awb_frame *frame;
+    awb_status status = awb_run_frame(session.machine, buttons, &frame);
+    if (status == AWB_OK) return frame;
+    awb_execution execution = awb_get_execution(session.machine);
+    char detail[160];
+    snprintf(detail, sizeof(detail), "%s at %05x (opcode %02x, guest clock %llu)",
+             awb_status_string(status), (unsigned)execution.instruction_address,
+             (unsigned)execution.opcode, (unsigned long long)execution.clocks);
+    report(detail);
+    session.faulted = true;
+    return NULL;
+}
+
+static void submit_audio(const int16_t *samples, unsigned frames)
+{
+    if (audio_batch) audio_batch(samples, frames);
+    else if (audio) {
+        for (unsigned i = 0; i < frames; ++i)
+            audio(samples[2 * i], samples[2 * i + 1]);
+    }
+}
+
 void retro_run(void)
 {
     if (!session.machine || session.faulted) return;
     bool changed = false;
     if (environment(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed) update_orientation();
-    const awb_frame *frame;
-    awb_status status = awb_run_frame(session.machine, sample_buttons(), &frame);
-    if (status != AWB_OK) {
-        awb_execution execution = awb_get_execution(session.machine);
-        char detail[160];
-        snprintf(detail, sizeof(detail), "%s at %05x (opcode %02x, guest clock %llu)",
-                 awb_status_string(status), (unsigned)execution.instruction_address,
-                 (unsigned)execution.opcode, (unsigned long long)execution.clocks);
-        report(detail);
-        session.faulted = true;
+    uint32_t buttons = sample_buttons();
+    if (!paced.enabled) {
+        const awb_frame *frame = run_machine_frame(buttons);
+        if (!frame) return;
+        publish_video(frame);
+        submit_audio(frame->audio, AWB_AUDIO_FRAMES);
         return;
     }
-    publish_video(frame);
-    if (audio_batch) audio_batch(frame->audio, AWB_AUDIO_FRAMES);
-    else if (audio) {
-        for (unsigned i = 0; i < AWB_AUDIO_FRAMES; ++i)
-            audio(frame->audio[2 * i], frame->audio[2 * i + 1]);
+    /* The remainder is always under one machine frame, so at least one runs. */
+    const awb_frame *frame = NULL;
+    while (paced.count < PACED_FRAMES) {
+        frame = run_machine_frame(buttons);
+        if (!frame) return;
+        memcpy(paced.samples + paced.count * AWB_AUDIO_CHANNELS, frame->audio, sizeof(frame->audio));
+        paced.count += AWB_AUDIO_FRAMES;
     }
+    publish_video(frame);
+    submit_audio(paced.samples, PACED_FRAMES);
+    paced.count -= PACED_FRAMES;
+    memmove(paced.samples, paced.samples + PACED_FRAMES * AWB_AUDIO_CHANNELS,
+            paced.count * AWB_AUDIO_CHANNELS * sizeof(*paced.samples));
 }
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
