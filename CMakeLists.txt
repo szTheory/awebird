@@ -9,6 +9,8 @@ set(CMAKE_C_EXTENSIONS NO)
 function(awb_warnings target)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /WX)
+    # The tests use standard C file functions, which MSVC reports as unsafe.
+    target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
   else()
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
   endif()
