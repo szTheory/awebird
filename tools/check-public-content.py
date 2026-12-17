@@ -13,6 +13,7 @@ DUMP = re.compile(
     rb"(?:[0-9a-fA-F]{2,8}\s+){3,}[0-9a-fA-F]{2,8}\b"
     rb"|(?:[0-9a-fA-F]{2}\s+){7,}[0-9a-fA-F]{2}(?:\s|$))"
 )
+HOME_PATH = re.compile(rb"/(?:Users|home)/[A-Za-z0-9._-]+/")
 ALLOWLIST = "tools/public-digest-allowlist.json"
 DIFF_FLAGS = ("--no-renames", "--no-ext-diff", "--no-textconv", "--unified=0")
 
@@ -41,6 +42,8 @@ def load_allowlist(data):
 def check_line(line, allowed):
     if DUMP.match(line):
         return "possible hex dump"
+    if HOME_PATH.search(line):
+        return "home directory path"
     if any(value.lower() not in allowed for value in DIGEST.findall(line)):
         return "unlisted 64-character digest"
     return None
