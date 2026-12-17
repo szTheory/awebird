@@ -46,7 +46,7 @@ bool awb_tick_dma(awb_machine *m)
     awb_write(m, destination, low);
     awb_write(m, destination + 1, high);
 
-    unsigned step = (m->ports[DMA_CTRL] & DMA_DECREMENT) ? -2u : 2u;
+    unsigned step = (m->ports[DMA_CTRL] & DMA_DECREMENT) ? 0u - 2u : 2u;
     source = (source + step) & 0xfffffu;
     set_port_word(m, DMA_SRC, source & 0xffffu);
     m->ports[DMA_SRC_BANK] = (uint8_t)(source >> 16);
