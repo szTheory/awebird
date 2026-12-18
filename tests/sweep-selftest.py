@@ -25,8 +25,9 @@ TESTS = ROOT / "tests"
 sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(TESTS))
 
-CASES = ("ladder", "setup", "timeout", "privacy", "predicates", "taxonomy",
-         "responds", "model", "dirty-tree", "ci", "explain")
+CASES = ("ladder", "setup", "timeout", "privacy", "unreadable", "stale",
+         "predicates", "taxonomy", "accounting", "responds", "model",
+         "dirty-tree", "ci", "explain")
 
 # Assembled here so this file does not trip the guards it checks.
 PLANTED = {
@@ -337,6 +338,52 @@ def case_taxonomy():
     unknown = "mystery stop at 01234 (opcode f1, guest clock 42)"
     expect("taxonomy unknown stop token", sweep.fault_token(unknown), "harness-error")
     expect("taxonomy unknown stop result", sweep.fault_row(unknown, "video").result, "harness-error")
+
+    # A load-true cart whose first step faults never delivered a frame, so it
+    # stays at rung none rather than being counted as admitted.
+    tracker = sweep.RungTracker()
+    expect("taxonomy tracker starts none", tracker.rung, "none")
+    immediate = sweep.fault_row(stop, tracker.rung, 1)
+    expect("taxonomy immediate fault rung", immediate.rung, "none")
+    expect("taxonomy immediate fault group", sweep.first_fault_group(immediate),
+           "fault:unsupported-opcode@none")
+    tracker.observe(synthetic_frame(2, 1, [0, 0]), (), (2, 1))
+    expect("taxonomy tracker delivered", tracker.rung, "video")
+
+    # A saved row is a trust boundary: an open fault or reason token becomes a
+    # harness error instead of being rendered verbatim.
+    bad_fault = sweep.row_from_saved("x", {"result": "fault", "rung": "video",
+                                           "fault": PLANTED["path"]})
+    expect("taxonomy saved bad fault", bad_fault.result, "harness-error")
+    bad_reason = sweep.row_from_saved("x", {"result": "refused", "rung": "none",
+                                            "reason": PLANTED["path"]})
+    expect("taxonomy saved bad reason", bad_reason.result, "harness-error")
+    expect("taxonomy bad fault group",
+           sweep.first_fault_group(sweep.Row("x", "fault", "video", fault=PLANTED["path"])),
+           "fault:harness-error@video")
+
+
+def case_accounting():
+    expect("accounting duplicate",
+           sweep.account_rows([sweep.Row("x", "completed", "video"),
+                               sweep.Row("x", "completed", "video")]), False)
+    expect("accounting bad result",
+           sweep.account_rows([sweep.Row("x", "bogus", "video")]), False)
+    expect("accounting bad rung",
+           sweep.account_rows([sweep.Row("x", "completed", "bogus")]), False)
+    expect("accounting good",
+           sweep.account_rows([sweep.Row("x", "completed", "video")]), True)
+
+    profile = sweep.Profile("direct", "auto", 1, 10, 1, "native", "disconnected", "auto")
+    lines, error = sweep.build_summary(
+        [sweep.Row("x", "fault", "bogus", 1, fault="unsupported-opcode")], profile)
+    expect("accounting planted error", error is not None, True)
+    expect("accounting planted lines", lines, None)
+    expect("accounting closed group", sweep.closed_group("fault:unsupported-opcode@video"), True)
+    expect("accounting open rung", sweep.closed_group("fault:unsupported-opcode@bogus"), False)
+    expect("accounting open token", sweep.closed_group("fault:bogus@video"), False)
+    expect("accounting closed completed",
+           sweep.closed_group("completed@video:uniform"), True)
 
 
 def case_responds():

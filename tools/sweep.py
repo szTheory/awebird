@@ -59,6 +59,7 @@ RESPONSE_FRAMES = 60
 RESULTS = ("refused", "completed", "fault", "timeout", "harness-error")
 RUNGS = ("none", "admitted", "video", "non-uniform", "audio", "responds")
 REASONS = ("size", "footer", "hardware", "mapper", "save", "firmware", "frontend", "resource")
+FAULTS = ("unsupported-opcode",)
 
 # Exact core and loader strings mapped to one closed token. Unknown text is a
 # harness error and is never guessed into a corpus fact.
@@ -315,7 +316,7 @@ def first_fault_group(row):
         token = row.reason if row.reason in REASONS else "harness-error"
         return f"refused:{token}"
     if row.result == "fault":
-        token = row.fault if row.fault else "harness-error"
+        token = row.fault if row.fault in FAULTS else "harness-error"
         return f"fault:{token}@{row.rung}"
     if row.result == "timeout":
         return f"timeout@{row.rung}"
@@ -331,6 +332,21 @@ def first_fault_group(row):
 
 COMPLETED_GROUPS = ("completed@video:uniform", "completed@non-uniform:silent",
                     "completed@audio:no-input", "completed@admitted:no-frame")
+CLOSED_FAULTS = FAULTS + ("harness-error",)
+
+
+def closed_group(group):
+    """True only for a group key built from closed tokens and rungs."""
+    if group == "harness-error" or group in COMPLETED_GROUPS:
+        return True
+    if group.startswith("refused:"):
+        return group.split(":", 1)[1] in REASONS
+    if group.startswith("timeout@"):
+        return group.split("@", 1)[1] in RUNGS
+    if group.startswith("fault:"):
+        token, separator, rung = group[len("fault:"):].partition("@")
+        return bool(separator) and token in CLOSED_FAULTS and rung in RUNGS
+    return False
 
 
 def group_rank(group):
@@ -371,16 +387,14 @@ def largest_group(groups):
 
 
 def account_rows(rows):
-    """Result counts, rung counts and the corpus all sum to the same total."""
+    """One row per ordinal and only closed result and rung vocabularies."""
     if len({row.ordinal for row in rows}) != len(rows):
         return False
     if any(row.result not in RESULTS for row in rows):
         return False
     if any(row.rung not in RUNGS for row in rows):
         return False
-    results = Counter(row.result for row in rows)
-    rungs = Counter(row.rung for row in rows)
-    return sum(results.values()) == len(rows) and sum(rungs.values()) == len(rows)
+    return True
 
 
 def exit_status(rows):
@@ -751,9 +765,18 @@ def row_from_saved(ordinal, saved):
     rung = saved.get("rung", "none")
     if rung not in RUNGS:
         rung = "none"
+    reason = saved.get("reason")
+    if result == "refused" and reason not in REASONS:
+        result, reason = "harness-error", None
+    elif result != "refused":
+        reason = None
+    fault = saved.get("fault")
+    if result == "fault" and fault not in FAULTS:
+        result, fault = "harness-error", None
+    elif result != "fault":
+        fault = None
     return Row(ordinal, result, rung, int(saved.get("frames_run", 0) or 0),
-               bool(saved.get("changing", False)), reason=saved.get("reason"),
-               fault=saved.get("fault"))
+               bool(saved.get("changing", False)), reason=reason, fault=fault)
 
 
 def run_arm(entry, arm, schedule, args, core, run_root, rows_dir):
@@ -916,11 +939,13 @@ def largest_line(groups):
 
 
 def build_summary(rows, profile):
-    """Build the counts-only lines, refusing to render a broken group total."""
+    """Build the counts-only lines, refusing to render an unknown group."""
     groups = compute_groups(rows)
     failed = failed_count(rows)
     if len(groups) != failed:
         return None, f"sweep error: grouped {len(groups)} failed {failed}"
+    if any(not closed_group(group) for group in groups):
+        return None, "sweep error: unknown group"
     lines = [
         profile_line(profile),
         f"sweep corpus: carts={len(rows)}",
