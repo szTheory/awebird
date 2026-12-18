@@ -37,6 +37,24 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:awebird_libretro>" "${landscape}" "${portrait}" "${sram_cart}" "${AWB_METIS_FIRMWARE}")
   add_test(NAME libretro_audio COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-audio.py"
     "$<TARGET_FILE:awebird_libretro>")
+
+  # Direct-boot fixtures for the public sweep self-test. ALL is load-bearing:
+  # CTest must see the fixtures without an explicit build step. These use
+  # generated content only and never the owner corpus.
+  set(sweep_fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/sweep-fixtures")
+  set(sweep_uniform "${sweep_fixture_dir}/sweep-uniform.ws")
+  set(sweep_landscape "${sweep_fixture_dir}/awebird-landscape.ws")
+  add_custom_command(OUTPUT "${sweep_uniform}" "${sweep_landscape}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${sweep_fixture_dir}"
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-sweep-uniform.py" "${sweep_uniform}"
+    COMMAND ${CMAKE_COMMAND} -E copy "${landscape}" "${sweep_landscape}"
+    DEPENDS tools/generate-sweep-uniform.py tools/wonderswan_rom.py "${landscape}" VERBATIM)
+  add_custom_target(sweep_fixtures ALL DEPENDS "${sweep_uniform}" "${sweep_landscape}")
+  add_test(NAME sweep_selftest COMMAND Python3::Interpreter -I -B
+    "${PROJECT_SOURCE_DIR}/tests/sweep-selftest.py"
+    --sweep "${PROJECT_SOURCE_DIR}/tools/sweep.py"
+    --core "$<TARGET_FILE:awebird_libretro>"
+    --fixtures "${sweep_fixture_dir}")
   if(AWB_METIS_FIRMWARE)
     set(menu_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-menu.ws")
     add_custom_command(OUTPUT "${menu_cart}"
