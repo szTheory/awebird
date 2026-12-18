@@ -422,6 +422,32 @@ def case_responds():
     expect("responds in window", sweep.responds_awarded(6), True)
     expect("responds outside window", sweep.responds_awarded(118), False)
 
+    # Only a completed differential may set responds; a stale or edited arm
+    # rung is capped at audio before the merge.
+    capped = sweep.merge_arms(
+        sweep.Row("cart-0001", "completed", "audio", 60, False),
+        sweep.Row("cart-0001", "completed", "responds", 60, False))
+    expect("responds merge cap", capped.rung, "audio")
+    expect("responds merge cap not awarded", capped.responds, False)
+    faulted = sweep.award_responds(
+        sweep.Row("cart-0001", "fault", "audio", 30, False, fault="unsupported-opcode"),
+        6, sweep.PRESS_SCHEDULE)
+    expect("responds fault withheld", faulted.rung, "audio")
+    expect("responds fault input", faulted.input, "unproven")
+    completed = sweep.award_responds(
+        sweep.Row("cart-0001", "completed", "audio", 60, False), 6, sweep.PRESS_SCHEDULE)
+    expect("responds completed awarded", completed.rung, "responds")
+    expect("responds completed input", completed.input, "proven")
+    outside = sweep.award_responds(
+        sweep.Row("cart-0001", "completed", "audio", 60, False), 118, sweep.PRESS_SCHEDULE)
+    expect("responds outside withheld", outside.rung, "audio")
+    expect("responds outside input", outside.input, "unproven")
+
+    expect("responds unload clean", sweep.unload_failure((), "video", 60), None)
+    expect("responds unload failure",
+           sweep.unload_failure(("could not write save",), "video", 60).result,
+           "harness-error")
+
 
 def case_model():
     color_image = bytearray(16)

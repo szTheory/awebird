@@ -294,6 +294,13 @@ def timeout_row(checkpoint_path, ordinal="synthetic"):
     return Row(ordinal, "timeout", rung, frames)
 
 
+def unload_failure(messages, rung, frames_run, ordinal="synthetic"):
+    """Any unload or save report is a harness error, never a completed cart."""
+    if messages:
+        return Row(ordinal, "harness-error", rung, frames_run)
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Accounting, failure groups and exit status
 # ---------------------------------------------------------------------------
@@ -726,6 +733,16 @@ def run_child_arm(args):
                            changing=tracker.changing)
                 write_row(row_path, row)
             row["frames_run"] = frame_no
+        mark = len(front.messages)
+        front.lib.retro_unload_game()
+        unload_messages = tuple(front.messages[mark:])
+        failed = unload_failure(unload_messages, tracker.rung, args.frames, ordinal)
+        if failed is not None:
+            write_detail(row_path.with_suffix(".detail"), "\n".join(unload_messages))
+            row.update(result=failed.result, rung=failed.rung, frames_run=failed.frames_run)
+            write_row(row_path, row)
+            write_digests(digests_path, digests)
+            return 1
         row.update(result="completed", rung=tracker.rung, frames_run=args.frames,
                    changing=tracker.changing, distinct_frames=len(seen),
                    audio_nonzero=any(audio_seen), audio_distinct=len(audio_seen),
