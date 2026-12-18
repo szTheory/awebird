@@ -273,12 +273,15 @@ def case_stale():
         (rows / "cart-0001-idle.digests").write_text(json.dumps([["a", "b"]]))
         (rows / "cart-0099.json").write_text(json.dumps(
             {"ordinal": "cart-0099", "result": "completed", "rung": "responds"}))
+        # Kill the child before it can write its own checkpoint so a stale row
+        # would decide the rung if it were not cleared first.
         result = run_sweep(["--carts", carts, "--core", CORE, "--boot", "direct",
-                            "--frames", 5, "--timeout", 30, "--jobs", 1, "--out", out])
+                            "--frames", 1, "--timeout", 0.01, "--jobs", 1, "--out", out])
         expect("stale exit", result.returncode, 0)
         final = json.loads((rows / "cart-0001.json").read_text())
-        expect("stale rung", final["rung"], "video")
-        expect("stale frames", final["frames_run"] != 999, True)
+        expect("stale result", final["result"], "timeout")
+        expect("stale rung", final["rung"], "none")
+        expect("stale frames", final["frames_run"], 0)
         expect("stale extra row removed", (rows / "cart-0099.json").exists(), False)
         expect("stale arm removed", (rows / "cart-0001-idle.json").exists(), False)
         expect("stale digests removed", (rows / "cart-0001-idle.digests").exists(), False)
