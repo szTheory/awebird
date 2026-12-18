@@ -285,7 +285,7 @@ def fault_row(stop_text, rung, frames_run=0, ordinal="synthetic"):
 
 def timeout_row(checkpoint_path, ordinal="synthetic"):
     """A killed arm keeps the last readable checkpoint's rung, else ``none``."""
-    saved = read_row(checkpoint_path)
+    saved = read_row(checkpoint_path) if checkpoint_path is not None else None
     rung = saved.get("rung", "none") if saved else "none"
     if rung not in RUNGS:
         rung = "none"
