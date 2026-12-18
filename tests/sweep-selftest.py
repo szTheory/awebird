@@ -228,6 +228,61 @@ def case_privacy():
             expect(f"privacy guard {label} absent", guard.exists(), False)
 
 
+def case_unreadable():
+    if getattr(os, "geteuid", lambda: 0)() == 0:
+        return  # root can read a 000 file, so the planted failure is not real
+    with tempfile.TemporaryDirectory() as temporary:
+        temporary = Path(temporary)
+        carts = temporary / "carts"
+        carts.mkdir()
+        shutil.copy(FIXTURES / "sweep-uniform.ws", carts / "sweep-uniform.ws")
+        locked = carts / "locked.ws"
+        shutil.copy(FIXTURES / "sweep-uniform.ws", locked)
+        locked.chmod(0)
+        out = temporary / "out"
+        try:
+            result = run_sweep(["--carts", carts, "--core", CORE, "--boot", "direct",
+                                "--frames", 5, "--timeout", 30, "--jobs", 1, "--out", out])
+        finally:
+            locked.chmod(0o600)
+        expect("unreadable exit", result.returncode != 0, True)
+        expect("unreadable corpus", "sweep corpus: carts=2" in result.stdout, True)
+        expect("unreadable no path", str(carts) in result.stderr, False)
+        expect("unreadable no name", "locked" in result.stderr, False)
+        rows = {path.stem: json.loads(path.read_text())
+                for path in (out / "rows").glob("cart-*.json")}
+        expect("unreadable row count", len(rows), 2)
+        # Sorted cart names: locked, sweep-uniform.
+        expect("unreadable locked result", rows["cart-0001"]["result"], "harness-error")
+        expect("unreadable readable result", rows["cart-0002"]["result"], "completed")
+
+
+def case_stale():
+    with tempfile.TemporaryDirectory() as temporary:
+        temporary = Path(temporary)
+        carts = temporary / "carts"
+        carts.mkdir()
+        shutil.copy(FIXTURES / "sweep-uniform.ws", carts / "sweep-uniform.ws")
+        out = temporary / "out"
+        rows = out / "rows"
+        rows.mkdir(parents=True)
+        planted = {"ordinal": "cart-0001", "result": "running", "rung": "responds",
+                   "frames_run": 999, "changing": False}
+        (rows / "cart-0001-idle.json").write_text(json.dumps(planted))
+        (rows / "cart-0001-idle.digests").write_text(json.dumps([["a", "b"]]))
+        (rows / "cart-0099.json").write_text(json.dumps(
+            {"ordinal": "cart-0099", "result": "completed", "rung": "responds"}))
+        result = run_sweep(["--carts", carts, "--core", CORE, "--boot", "direct",
+                            "--frames", 5, "--timeout", 30, "--jobs", 1, "--out", out])
+        expect("stale exit", result.returncode, 0)
+        final = json.loads((rows / "cart-0001.json").read_text())
+        expect("stale rung", final["rung"], "video")
+        expect("stale frames", final["frames_run"] != 999, True)
+        expect("stale extra row removed", (rows / "cart-0099.json").exists(), False)
+        expect("stale arm removed", (rows / "cart-0001-idle.json").exists(), False)
+        expect("stale digests removed", (rows / "cart-0001-idle.digests").exists(), False)
+
+
 def case_predicates():
     uniform = synthetic_frame(2, 1, [0x123456, 0x123456])
     expect("predicates uniform not non-uniform", sweep.frame_non_uniform(uniform), False)

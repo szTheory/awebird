@@ -490,8 +490,11 @@ def merge_arms(idle, scripted):
         return order.index(result) if result in order else 0
 
     result = idle.result if rank(idle.result) <= rank(scripted.result) else scripted.result
-    rung_index = max(RUNGS.index(idle.rung) if idle.rung in RUNGS else 0,
-                     RUNGS.index(scripted.rung) if scripted.rung in RUNGS else 0)
+    cap = RUNGS.index("audio")
+    rung_index = max(
+        min(RUNGS.index(idle.rung) if idle.rung in RUNGS else 0, cap),
+        min(RUNGS.index(scripted.rung) if scripted.rung in RUNGS else 0, cap),
+    )
     reason = idle.reason or scripted.reason
     fault = idle.fault or scripted.fault
     if result == "refused" and not reason:
@@ -503,11 +506,23 @@ def merge_arms(idle, scripted):
                idle.changing or scripted.changing, reason=reason, fault=fault)
 
 
+def award_responds(merged, divergence, schedule):
+    """Only a completed differential inside a press window proves input."""
+    if (merged.result == "completed" and divergence is not None
+            and responds_awarded(divergence, schedule)):
+        merged.rung = "responds"
+        merged.responds = True
+        merged.input = "proven"
+    else:
+        merged.input = "unproven"
+    return merged
+
+
 class RungTracker:
     """Cumulative highest rung; never awards responds or playable."""
 
     def __init__(self):
-        self.rung = "admitted"
+        self.rung = "none"
         self.non_uniform = False
         self.audio = False
         self.changing = False
@@ -521,6 +536,7 @@ class RungTracker:
     def observe(self, frame, sound, reported_size):
         changed = False
         if geometry_ok(frame, reported_size):
+            changed |= self._upgrade("admitted")
             changed |= self._upgrade("video")
         if not self.non_uniform and frame_non_uniform(frame):
             self.non_uniform = True
@@ -748,6 +764,13 @@ def run_arm(entry, arm, schedule, args, core, run_root, rows_dir):
     os.chmod(arm_root, 0o700)
     row_path = rows_dir / f"{ordinal}-{arm}.json"
     digests_path = rows_dir / f"{ordinal}-{arm}.digests"
+    # A reused --out must never let a prior run's checkpoint or digests decide
+    # this run's rung or differential.
+    for stale in (row_path, digests_path, row_path.with_suffix(".detail")):
+        try:
+            stale.unlink()
+        except FileNotFoundError:
+            pass
     command = [
         sys.executable, "-B", str(Path(__file__).resolve()), "--child",
         "--core", str(core), "--run-dir", str(arm_root), "--cart", str(link),
@@ -780,6 +803,15 @@ def arm_summary(row, saved):
             "changing": row.changing}
 
 
+def remove_intermediates(rows_dir, ordinal):
+    """Keep one checkpoint per cart; drop the per-arm intermediates."""
+    for arm in ("idle", "scripted"):
+        for suffix in (".json", ".digests", ".detail"):
+            intermediate = rows_dir / f"{ordinal}-{arm}{suffix}"
+            if intermediate.exists():
+                intermediate.unlink()
+
+
 def run_entry(entry, args, core, run_root, rows_dir):
     """Run the idle control and, when it delivered a frame, the scripted arm."""
     ordinal, model, _link, path = entry
@@ -789,7 +821,7 @@ def run_entry(entry, args, core, run_root, rows_dir):
     scripted_saved = None
     divergence = None
     merged = idle
-    if idle.frames_run >= 1:
+    if idle.rung != "none":
         scripted, scripted_digests, scripted_saved = run_arm(
             entry, "scripted", args.schedule, args, core, run_root, rows_dir)
         if scripted.result == "timeout" and scripted_saved is None:
@@ -797,28 +829,34 @@ def run_entry(entry, args, core, run_root, rows_dir):
         merged = merge_arms(idle, scripted)
         divergence = differential(idle_digests, scripted_digests)
         schedule = PRESS_SCHEDULE if args.schedule == "fixed" else ()
-        if divergence is not None and responds_awarded(divergence, schedule):
-            merged.rung = "responds"
-            merged.responds = True
-            merged.input = "proven"
-        else:
-            merged.input = "unproven"
+        merged = award_responds(merged, divergence, schedule)
     merged.divergence_frame = divergence
     saved = idle_saved or {}
+    try:
+        size = path.stat().st_size
+        digest = sha256_file(path)
+        identity_error = None
+    except OSError as error:
+        # An unreadable cart is a typed harness error for that cart only; the
+        # raw message stays private and the rest of the corpus keeps running.
+        write_detail(rows_dir / f"{ordinal}.detail", f"{type(error).__name__}: {error}")
+        size = digest = None
+        identity_error = error
+    result = "harness-error" if identity_error else merged.result
     final = {
         "ordinal": ordinal,
         "name": path.name,
-        "size": path.stat().st_size,
-        "sha256": sha256_file(path),
+        "size": size,
+        "sha256": digest,
         "model": model,
         "options": {"boot": args.boot, "frames": args.frames, "timeout": args.timeout,
                     "jobs": args.jobs, "frame_rate": args.frame_rate,
                     "headphones": args.headphones, "orientation": args.orientation,
                     "schedule": args.schedule},
-        "result": merged.result,
+        "result": result,
         "rung": merged.rung,
-        "reason": merged.reason,
-        "fault": merged.fault,
+        "reason": None if identity_error else merged.reason,
+        "fault": None if identity_error else merged.fault,
         "changing": merged.changing,
         "changing_audio": bool(saved.get("changing_audio", False)),
         "frames_run": merged.frames_run,
@@ -826,18 +864,15 @@ def run_entry(entry, args, core, run_root, rows_dir):
         "audio_nonzero": bool(saved.get("audio_nonzero", False)),
         "audio_distinct": int(saved.get("audio_distinct", 0) or 0),
         "divergence_frame": divergence,
-        "input": merged.input,
+        "input": None if identity_error else merged.input,
         "arm": {"idle": arm_summary(idle, idle_saved),
                 "scripted": arm_summary(scripted, scripted_saved)},
     }
     write_private_row(rows_dir / f"{ordinal}.json", final)
-    # Keep one checkpoint per cart; drop the per-arm intermediates.
-    for arm in ("idle", "scripted"):
-        for suffix in (".json", ".digests", ".detail"):
-            intermediate = rows_dir / f"{ordinal}-{arm}{suffix}"
-            if intermediate.exists():
-                intermediate.unlink()
-    return merged
+    remove_intermediates(rows_dir, ordinal)
+    return Row(ordinal, result, merged.rung, merged.frames_run, merged.changing,
+               reason=final["reason"], fault=final["fault"],
+               divergence_frame=divergence, input=final["input"])
 
 
 def profile_line(profile):
@@ -933,6 +968,14 @@ def write_ladder(path, rows, profile, root, fw_class):
     return True
 
 
+def remove_stale_rows(rows_dir, ordinals):
+    """Drop final rows that do not belong to the current corpus."""
+    current = {f"{ordinal}.json" for ordinal in ordinals}
+    for path in rows_dir.glob("cart-*.json"):
+        if path.name not in current and re.fullmatch(r"cart-\d{4}\.json", path.name):
+            path.unlink()
+
+
 def run_parent(args):
     root = repo_root()
     if root is None:
@@ -983,6 +1026,7 @@ def run_parent(args):
             link.unlink()
         link.symlink_to(path.resolve())
         entries.append((ordinal, model, link, path))
+    remove_stale_rows(rows_dir, [entry[0] for entry in entries])
     profile = Profile(args.boot, args.model, args.frames, args.timeout, args.jobs,
                       args.frame_rate, args.headphones, args.orientation)
 
@@ -1061,8 +1105,9 @@ def main():
         return run_parent(args)
     except SystemExit:
         raise
-    except Exception as error:
-        print(f"sweep error: {error}", file=sys.stderr)
+    except Exception:
+        # Fixed text: an exception message can carry an owner path.
+        print("sweep error: internal failure", file=sys.stderr)
         return 1
 
 
