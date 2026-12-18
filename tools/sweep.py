@@ -14,6 +14,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -27,8 +28,29 @@ sys.path.insert(0, str(TESTS))
 
 from libretro_frontend import Frontend  # noqa: E402
 
+
+def load_replay_module():
+    """Reuse the replay suite's digests instead of reimplementing them."""
+    spec = importlib.util.spec_from_file_location("libretro_replay", TESTS / "libretro-replay.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_replay = load_replay_module()
+video_digest = _replay.video_digest
+audio_digest = _replay.audio_digest
+
 FIRMWARE_FILES = {"original": "awebird-aswan.bin", "color": "awebird-sphinx.bin"}
 RUNGS = ("none", "admitted", "video", "non-uniform", "audio", "responds")
+
+EXPLAIN = """sweep predicates:
+video: a complete frame at the reported geometry with pitch at least width times four
+non-uniform: at least two distinct 24-bit pixel values in one frame
+audio: at least one nonzero sample and more than one distinct sample value
+changing: at least two distinct video frame digests in the window
+playable: owner-marked only and never assigned by this tool
+"""
 
 
 @dataclass
@@ -122,6 +144,26 @@ def read_row(path):
         return None
 
 
+def geometry_ok(frame, reported_size):
+    """True only for a complete frame at the reported size and a valid pitch."""
+    width, height, pitch, _raw = frame
+    return (reported_size is not None and (width, height) == tuple(reported_size)
+            and pitch >= width * 4)
+
+
+def frame_nonzero(frame):
+    """True when any visible pixel is nonzero; pitch padding and alpha are ignored."""
+    width, height, pitch, raw = frame
+    if pitch < width * 4:
+        return False
+    for y in range(height):
+        row = raw[y * pitch:y * pitch + width * 4]
+        for x in range(0, len(row), 4):
+            if row[x] or row[x + 1] or row[x + 2]:
+                return True
+    return False
+
+
 def frame_non_uniform(frame):
     """True when one frame holds at least two distinct 24-bit pixel values."""
     width, height, pitch, raw = frame
@@ -144,6 +186,11 @@ def audio_has_content(sound):
     return bool(sound) and any(sound) and len(set(sound)) > 1
 
 
+def changing(digests):
+    """True when the window holds at least two distinct frame digests."""
+    return len(set(digests)) >= 2
+
+
 class RungTracker:
     """Cumulative highest rung; never awards responds or playable."""
 
@@ -159,8 +206,10 @@ class RungTracker:
             return True
         return False
 
-    def observe(self, frame, sound):
-        changed = self._upgrade("video")
+    def observe(self, frame, sound, reported_size):
+        changed = False
+        if geometry_ok(frame, reported_size):
+            changed |= self._upgrade("video")
         if not self.non_uniform and frame_non_uniform(frame):
             self.non_uniform = True
             changed |= self._upgrade("non-uniform")
@@ -199,6 +248,7 @@ def run_child_arm(args):
             write_row(row_path, row)
             return 1
         tracker = RungTracker()
+        seen = set()
         for frame_no in range(1, args.frames + 1):
             frame, sound, _polled, new_messages = front.step_raw()
             if frame is None:
@@ -206,11 +256,23 @@ def run_child_arm(args):
                 row["result"] = "harness-error"
                 write_row(row_path, row)
                 return 1
-            if tracker.observe(frame, sound):
-                row.update(result="running", rung=tracker.rung, frames_run=frame_no)
+            if not geometry_ok(frame, front.reported_size):
+                write_detail(row_path.with_suffix(".detail"), "delivered frame has bad geometry")
+                row["result"] = "harness-error"
+                write_row(row_path, row)
+                return 1
+            seen.add(video_digest(frame))
+            changed = tracker.observe(frame, sound, front.reported_size)
+            if not tracker.changing and changing(seen):
+                tracker.changing = True
+                changed = True
+            if changed:
+                row.update(result="running", rung=tracker.rung, frames_run=frame_no,
+                           changing=tracker.changing)
                 write_row(row_path, row)
             row["frames_run"] = frame_no
-        row.update(result="completed", rung=tracker.rung, frames_run=args.frames)
+        row.update(result="completed", rung=tracker.rung, frames_run=args.frames,
+                   changing=tracker.changing)
         write_row(row_path, row)
         return 0
     except Exception as error:  # keep the raw text private
@@ -256,7 +318,11 @@ def run_parent(args):
     entries = []
     for index, path in enumerate(files, 1):
         ordinal = f"cart-{index:04d}"
-        model = resolve_model(args.model, path.read_bytes())
+        try:
+            model = resolve_model(args.model, path.read_bytes())
+        except OSError:
+            # Let the child report the unreadable cart privately.
+            model = "original"
         link = run_root / f"{ordinal}.ws"
         if link.is_symlink() or link.exists():
             link.unlink()
@@ -288,7 +354,8 @@ def run_parent(args):
         if result.timed_out:
             return Row(ordinal, "timeout",
                        saved.get("rung", "none") if saved else "none",
-                       saved.get("frames_run", 0) if saved else 0)
+                       saved.get("frames_run", 0) if saved else 0,
+                       bool(saved.get("changing", False)) if saved else False)
         if saved is None:
             return Row(ordinal, "harness-error", "none")
         return Row(ordinal, saved.get("result", "harness-error"),
@@ -315,7 +382,12 @@ def render_public(rows, profile):
     print(f"sweep rung: none={rungs['none']} admitted={rungs['admitted']} "
           f"video={rungs['video']} non-uniform={rungs['non-uniform']} "
           f"audio={rungs['audio']} responds={rungs['responds']}")
+    print(f"sweep changing: carts={sum(1 for row in rows if row.changing)}")
     print("sweep playable: owner-marked only, never counted")
+
+
+def print_explain():
+    print(EXPLAIN, end="")
 
 
 def parse_arguments():
@@ -334,11 +406,15 @@ def parse_arguments():
     parser.add_argument("--orientation", choices=("auto", "landscape", "portrait"),
                         default="auto")
     parser.add_argument("--firmware", type=Path, help="firmware image for the selected model")
+    parser.add_argument("--explain", action="store_true",
+                        help="print the rung predicates and exit")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--run-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--cart", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--row", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.explain:
+        return args
     if args.child:
         missing = [name for name in ("core", "run_dir", "cart", "row")
                    if getattr(args, name) is None]
@@ -357,6 +433,9 @@ def main():
     os.umask(0o077)
     try:
         args = parse_arguments()
+        if args.explain:
+            print_explain()
+            return 0
         if args.child:
             return run_child_arm(args)
         return run_parent(args)
