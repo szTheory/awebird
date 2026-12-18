@@ -14,6 +14,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
 import importlib.util
 import json
 import os
@@ -138,6 +139,96 @@ def resolve_model(requested, data):
 
 def arm_dir(run_root, ordinal, arm):
     return Path(run_root) / "run" / f"{ordinal}-{arm}"
+
+
+# ---------------------------------------------------------------------------
+# Git guards and private output
+# ---------------------------------------------------------------------------
+
+
+def run_git(args, root):
+    try:
+        result = subprocess.run(["git", *args], cwd=root, capture_output=True,
+                                text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return result.stdout
+
+
+def repo_root():
+    output = run_git(("rev-parse", "--show-toplevel"), Path.cwd())
+    if output is None:
+        return None
+    text = output.strip()
+    return Path(text).resolve() if text else None
+
+
+def git_head(root):
+    output = run_git(("rev-parse", "HEAD"), root)
+    text = output.strip() if output else ""
+    return text or None
+
+
+def check_clean_tree(root):
+    """True when no tracked file differs from HEAD."""
+    output = run_git(("status", "--porcelain", "--untracked-files=no"), root)
+    return output is not None and output.strip() == ""
+
+
+def resolve_output(requested, root, stamp):
+    """Accept an output root only outside the checkout or under ``.local/``."""
+    root = Path(root).resolve()
+    if requested is None:
+        return root / ".local" / "sweep" / stamp
+    candidate = Path(requested).resolve()
+    if candidate == root:
+        return None
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError:
+        return candidate
+    if relative.parts and relative.parts[0] == ".local":
+        return candidate
+    return None
+
+
+def firmware_for(args, model):
+    """The image class selected for one cart's resolved model."""
+    if model == "color":
+        return args.sphinx or args.firmware
+    return args.aswan or args.firmware
+
+
+def firmware_missing(path):
+    """A missing, empty, all-zero or all-ones image is unusable."""
+    if path is None:
+        return True
+    path = Path(path)
+    if not path.is_file():
+        return True
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return True
+    return not data or all(byte == 0 for byte in data) or all(byte == 0xFF for byte in data)
+
+
+def firmware_class(args):
+    """The class or classes actually selected, never a path or digest."""
+    if args.boot != "firmware":
+        return "none"
+    kinds = set()
+    if args.aswan:
+        kinds.add("aswan")
+    if args.sphinx:
+        kinds.add("sphinx")
+    if not kinds:
+        return "both" if args.firmware else "none"
+    return "both" if len(kinds) == 2 else kinds.pop()
+
+
+def sha256_file(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -520,6 +611,16 @@ def read_digests(path):
         return []
 
 
+def write_private_row(path, data):
+    """The final per-cart row may hold identity; it lives under ``.local/``."""
+    path = Path(path)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, sort_keys=True) + "\n")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+    os.chmod(path, 0o600)
+
+
 def run_child_arm(args):
     """Load one cartridge and write its private checkpoint row."""
     run_dir = Path(args.run_dir)
@@ -555,6 +656,8 @@ def run_child_arm(args):
         schedule = getattr(args, "schedule", "fixed")
         tracker = RungTracker()
         seen = set()
+        audio_seen = set()
+        audio_digests = set()
         digests = []
         for frame_no in range(1, args.frames + 1):
             buttons = () if arm == "idle" or schedule == "none" else schedule_buttons(frame_no)
@@ -564,7 +667,10 @@ def run_child_arm(args):
                 write_detail(row_path.with_suffix(".detail"), "\n".join(tuple(new_messages)))
                 faulted = fault_row(stop, tracker.rung, frame_no, ordinal)
                 row.update(result=faulted.result, rung=faulted.rung, fault=faulted.fault,
-                           frames_run=frame_no, changing=tracker.changing)
+                           frames_run=frame_no, changing=tracker.changing,
+                           distinct_frames=len(seen), audio_nonzero=any(audio_seen),
+                           audio_distinct=len(audio_seen),
+                           changing_audio=len(audio_digests) >= 2)
                 write_row(row_path, row)
                 write_digests(digests_path, digests)
                 return 0 if faulted.result == "fault" else 1
@@ -574,8 +680,13 @@ def run_child_arm(args):
                 write_row(row_path, row)
                 write_digests(digests_path, digests)
                 return 1
-            digests.append([video_digest(frame), audio_digest(sound or ())])
-            seen.add(video_digest(frame))
+            vdigest = video_digest(frame)
+            adigest = audio_digest(sound or ())
+            digests.append([vdigest, adigest])
+            seen.add(vdigest)
+            if sound:
+                audio_seen.update(sound)
+                audio_digests.add(adigest)
             changed = tracker.observe(frame, sound, front.reported_size)
             if not tracker.changing and changing(seen):
                 tracker.changing = True
@@ -586,7 +697,9 @@ def run_child_arm(args):
                 write_row(row_path, row)
             row["frames_run"] = frame_no
         row.update(result="completed", rung=tracker.rung, frames_run=args.frames,
-                   changing=tracker.changing)
+                   changing=tracker.changing, distinct_frames=len(seen),
+                   audio_nonzero=any(audio_seen), audio_distinct=len(audio_seen),
+                   changing_audio=len(audio_digests) >= 2)
         write_row(row_path, row)
         write_digests(digests_path, digests)
         return 0
@@ -629,7 +742,7 @@ def row_from_saved(ordinal, saved):
 
 def run_arm(entry, arm, schedule, args, core, run_root, rows_dir):
     """Run one child arm in its own process and 0700 run directory."""
-    ordinal, model, link = entry
+    ordinal, model, link, _path = entry
     arm_root = arm_dir(run_root, ordinal, arm)
     arm_root.mkdir(parents=True, exist_ok=True)
     os.chmod(arm_root, 0o700)
@@ -645,7 +758,7 @@ def run_arm(entry, arm, schedule, args, core, run_root, rows_dir):
         "--headphones", args.headphones, "--orientation", args.orientation,
     ]
     if args.boot == "firmware":
-        command += ["--firmware", str(Path(args.firmware).resolve())]
+        command += ["--firmware", str(Path(firmware_for(args, model)).resolve())]
     try:
         result = run_child(command, args.timeout)
     finally:
@@ -660,9 +773,16 @@ def run_arm(entry, arm, schedule, args, core, run_root, rows_dir):
     return row, read_digests(digests_path), saved
 
 
+def arm_summary(row, saved):
+    if row is None:
+        return None
+    return {"result": row.result, "rung": row.rung, "frames_run": row.frames_run,
+            "changing": row.changing}
+
+
 def run_entry(entry, args, core, run_root, rows_dir):
     """Run the idle control and, when it delivered a frame, the scripted arm."""
-    ordinal = entry[0]
+    ordinal, model, _link, path = entry
     idle, idle_digests, idle_saved = run_arm(
         entry, "idle", "fixed", args, core, run_root, rows_dir)
     scripted = None
@@ -684,12 +804,39 @@ def run_entry(entry, args, core, run_root, rows_dir):
         else:
             merged.input = "unproven"
     merged.divergence_frame = divergence
+    saved = idle_saved or {}
+    final = {
+        "ordinal": ordinal,
+        "name": path.name,
+        "size": path.stat().st_size,
+        "sha256": sha256_file(path),
+        "model": model,
+        "options": {"boot": args.boot, "frames": args.frames, "timeout": args.timeout,
+                    "jobs": args.jobs, "frame_rate": args.frame_rate,
+                    "headphones": args.headphones, "orientation": args.orientation,
+                    "schedule": args.schedule},
+        "result": merged.result,
+        "rung": merged.rung,
+        "reason": merged.reason,
+        "fault": merged.fault,
+        "changing": merged.changing,
+        "changing_audio": bool(saved.get("changing_audio", False)),
+        "frames_run": merged.frames_run,
+        "distinct_frames": int(saved.get("distinct_frames", 0) or 0),
+        "audio_nonzero": bool(saved.get("audio_nonzero", False)),
+        "audio_distinct": int(saved.get("audio_distinct", 0) or 0),
+        "divergence_frame": divergence,
+        "input": merged.input,
+        "arm": {"idle": arm_summary(idle, idle_saved),
+                "scripted": arm_summary(scripted, scripted_saved)},
+    }
+    write_private_row(rows_dir / f"{ordinal}.json", final)
     # Keep one checkpoint per cart; drop the per-arm intermediates.
     for arm in ("idle", "scripted"):
         for suffix in (".json", ".digests", ".detail"):
-            path = rows_dir / f"{ordinal}-{arm}{suffix}"
-            if path.exists():
-                path.unlink()
+            intermediate = rows_dir / f"{ordinal}-{arm}{suffix}"
+            if intermediate.exists():
+                intermediate.unlink()
     return merged
 
 
@@ -765,7 +912,32 @@ def render_public(rows, profile):
     return True
 
 
+def write_ladder(path, rows, profile, root, fw_class):
+    """A counts-only receipt: profile, commit, tree, firmware and groups."""
+    lines, error = build_summary(rows, profile)
+    if error:
+        print(error, file=sys.stderr)
+        return False
+    head = git_head(root) or ""
+    tree = "clean" if check_clean_tree(root) else "dirty"
+    lines = lines + [
+        f"commit={head[:12] if head else 'unknown'}",
+        f"tree={tree}",
+        f"firmware={fw_class}",
+    ]
+    path = Path(path)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text("\n".join(lines) + "\n")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+    return True
+
+
 def run_parent(args):
+    root = repo_root()
+    if root is None:
+        print("sweep error: not a git checkout", file=sys.stderr)
+        return 1
     core = Path(args.core).resolve()
     carts = Path(args.carts)
     files = cart_files(carts)
@@ -775,11 +947,24 @@ def run_parent(args):
     if not core.is_file():
         print("sweep error: core not found", file=sys.stderr)
         return 1
-    if args.boot == "firmware" and (not args.firmware or not Path(args.firmware).is_file()):
-        print("sweep error: firmware not found", file=sys.stderr)
-        return 1
+    if args.boot == "firmware":
+        for path in files:
+            try:
+                model = resolve_model(args.model, path.read_bytes())
+            except OSError:
+                model = "original"
+            if firmware_missing(firmware_for(args, model)):
+                print("sweep error: firmware not found", file=sys.stderr)
+                return 1
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}"
-    out = Path(args.out) if args.out else Path(".local/sweep") / stamp
+    out = resolve_output(args.out, root, stamp)
+    if out is None:
+        print("sweep error: output path must be under .local/ or outside the checkout",
+              file=sys.stderr)
+        return 1
+    if args.record and not check_clean_tree(root):
+        print("sweep error: tracked tree is dirty", file=sys.stderr)
+        return 1
     run_root = out / "work" / stamp
     rows_dir = out / "rows"
     for directory in (out, out / "work", run_root, run_root / "run", rows_dir):
@@ -797,7 +982,7 @@ def run_parent(args):
         if link.is_symlink() or link.exists():
             link.unlink()
         link.symlink_to(path.resolve())
-        entries.append((ordinal, model, link))
+        entries.append((ordinal, model, link, path))
     profile = Profile(args.boot, args.model, args.frames, args.timeout, args.jobs,
                       args.frame_rate, args.headphones, args.orientation)
 
@@ -807,7 +992,9 @@ def run_parent(args):
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         rows = list(pool.map(worker, entries))
     rendered = render_public(rows, profile)
-    return 0 if rendered and exit_status(rows) == 0 else 1
+    ladder_ok = rendered and write_ladder(out / "ladder.txt", rows, profile, root,
+                                          firmware_class(args))
+    return 0 if rendered and ladder_ok and exit_status(rows) == 0 else 1
 
 
 def print_explain():
@@ -829,7 +1016,12 @@ def parse_arguments():
                         default="disconnected")
     parser.add_argument("--orientation", choices=("auto", "landscape", "portrait"),
                         default="auto")
-    parser.add_argument("--firmware", type=Path, help="firmware image for the selected model")
+    parser.add_argument("--aswan", type=Path, help="ASWAN firmware image for original carts")
+    parser.add_argument("--sphinx", type=Path, help="SPHINX firmware image for Color carts")
+    parser.add_argument("--firmware", type=Path,
+                        help="single firmware image for the selected model (legacy alias)")
+    parser.add_argument("--record", action="store_true",
+                        help="refuse a dirty tracked tree and stamp the ladder")
     parser.add_argument("--explain", action="store_true",
                         help="print the rung predicates and exit")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
@@ -854,8 +1046,6 @@ def parse_arguments():
     else:
         if args.carts is None or args.core is None:
             parser.error("--carts and --core are required")
-        if args.boot == "firmware" and args.firmware is None:
-            parser.error("--boot firmware needs --firmware")
     return args
 
 
