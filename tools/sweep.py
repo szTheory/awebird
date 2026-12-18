@@ -27,7 +27,7 @@ import sys
 TESTS = Path(__file__).resolve().parents[1] / "tests"
 sys.path.insert(0, str(TESTS))
 
-from libretro_frontend import Frontend  # noqa: E402
+from libretro_frontend import FACE_A, SHOULDER_R, UP, Frontend  # noqa: E402
 
 
 def load_replay_module():
@@ -43,6 +43,17 @@ video_digest = _replay.video_digest
 audio_digest = _replay.audio_digest
 
 FIRMWARE_FILES = {"original": "awebird-aswan.bin", "color": "awebird-sphinx.bin"}
+
+# libretro joypad ids not exported by the shared frontend.
+START = 3
+SHOULDER_L = 10
+
+# Fixed press schedule, repeated every SCHEDULE_PERIOD frames. The scripted
+# arm is the cart's only input; the idle arm is its paired control.
+PRESS_SCHEDULE = ((5, 9, (UP, FACE_A)), (20, 25, (START,)),
+                  (35, 40, (SHOULDER_R,)), (50, 55, (SHOULDER_L,)))
+SCHEDULE_PERIOD = 120
+RESPONSE_FRAMES = 60
 
 RESULTS = ("refused", "completed", "fault", "timeout", "harness-error")
 RUNGS = ("none", "admitted", "video", "non-uniform", "audio", "responds")
@@ -84,6 +95,7 @@ video: a complete frame at the reported geometry with pitch at least width times
 non-uniform: at least two distinct 24-bit pixel values in one frame
 audio: at least one nonzero sample and more than one distinct sample value
 changing: at least two distinct video frame digests in the window
+responds: the scripted arm diverges from the idle arm within 60 frames of a press
 playable: owner-marked only and never assigned by this tool
 sweep precedence: size, frontend, firmware, hardware, mapper, save, footer, frontend, resource, fault
 """
@@ -100,6 +112,9 @@ class Row:
     changing: bool = False
     reason: str = None
     fault: str = None
+    responds: bool = False
+    divergence_frame: int = None
+    input: str = None
 
 
 @dataclass
@@ -341,6 +356,62 @@ def changing(digests):
     return len(set(digests)) >= 2
 
 
+def schedule_buttons(frame_no, schedule=PRESS_SCHEDULE):
+    """Buttons for one frame under the repeating fixed schedule."""
+    if not schedule:
+        return ()
+    cycle = (frame_no - 1) % SCHEDULE_PERIOD + 1
+    for first, last, buttons in schedule:
+        if first <= cycle <= last:
+            return tuple(buttons)
+    return ()
+
+
+def press_window(frame, schedule=PRESS_SCHEDULE):
+    """True when a frame is at or after a press and within 60 frames of one."""
+    if frame is None or not schedule:
+        return False
+    for cycle in range(0, frame + SCHEDULE_PERIOD, SCHEDULE_PERIOD):
+        for first, last, _buttons in schedule:
+            if cycle + first <= frame <= cycle + last + RESPONSE_FRAMES:
+                return True
+    return False
+
+
+def responds_awarded(frame, schedule=PRESS_SCHEDULE):
+    """Input response is proven only by a divergence inside a press window."""
+    return press_window(frame, schedule)
+
+
+def differential(idle_digests, scripted_digests):
+    """The first frame whose (video, audio) pair differs, counted from one."""
+    for index, (idle, scripted) in enumerate(zip(idle_digests, scripted_digests), 1):
+        if idle != scripted:
+            return index
+    return None
+
+
+def merge_arms(idle, scripted):
+    """One deterministic cart row from the idle control and scripted arm."""
+    order = ("harness-error", "timeout", "fault", "refused", "completed")
+
+    def rank(result):
+        return order.index(result) if result in order else 0
+
+    result = idle.result if rank(idle.result) <= rank(scripted.result) else scripted.result
+    rung_index = max(RUNGS.index(idle.rung) if idle.rung in RUNGS else 0,
+                     RUNGS.index(scripted.rung) if scripted.rung in RUNGS else 0)
+    reason = idle.reason or scripted.reason
+    fault = idle.fault or scripted.fault
+    if result == "refused" and not reason:
+        reason = "harness-error"
+    if result == "fault" and not fault:
+        fault = "harness-error"
+    return Row(idle.ordinal, result, RUNGS[rung_index],
+               max(idle.frames_run, scripted.frames_run),
+               idle.changing or scripted.changing, reason=reason, fault=fault)
+
+
 class RungTracker:
     """Cumulative highest rung; never awards responds or playable."""
 
@@ -431,6 +502,24 @@ def read_row(path):
         return None
 
 
+def write_digests(path, digests):
+    """Private per-frame (video, audio) digests used for the differential."""
+    if path is None:
+        return
+    path = Path(path)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(digests))
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def read_digests(path):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return []
+
+
 def run_child_arm(args):
     """Load one cartridge and write its private checkpoint row."""
     run_dir = Path(args.run_dir)
@@ -461,10 +550,15 @@ def run_child_arm(args):
             row.update(result=result, reason=reason, rung="none")
             write_row(row_path, row)
             return 0 if result == "refused" else 1
+        digests_path = getattr(args, "digests", None)
+        arm = getattr(args, "arm", "idle")
+        schedule = getattr(args, "schedule", "fixed")
         tracker = RungTracker()
         seen = set()
+        digests = []
         for frame_no in range(1, args.frames + 1):
-            frame, sound, _polled, new_messages = front.step_raw()
+            buttons = () if arm == "idle" or schedule == "none" else schedule_buttons(frame_no)
+            frame, sound, _polled, new_messages = front.step_raw(buttons)
             if frame is None:
                 stop = new_messages[-1] if new_messages else ""
                 write_detail(row_path.with_suffix(".detail"), "\n".join(tuple(new_messages)))
@@ -472,12 +566,15 @@ def run_child_arm(args):
                 row.update(result=faulted.result, rung=faulted.rung, fault=faulted.fault,
                            frames_run=frame_no, changing=tracker.changing)
                 write_row(row_path, row)
+                write_digests(digests_path, digests)
                 return 0 if faulted.result == "fault" else 1
             if not geometry_ok(frame, front.reported_size):
                 write_detail(row_path.with_suffix(".detail"), "delivered frame has bad geometry")
                 row.update(result="harness-error", rung=tracker.rung, frames_run=frame_no)
                 write_row(row_path, row)
+                write_digests(digests_path, digests)
                 return 1
+            digests.append([video_digest(frame), audio_digest(sound or ())])
             seen.add(video_digest(frame))
             changed = tracker.observe(frame, sound, front.reported_size)
             if not tracker.changing and changing(seen):
@@ -491,6 +588,7 @@ def run_child_arm(args):
         row.update(result="completed", rung=tracker.rung, frames_run=args.frames,
                    changing=tracker.changing)
         write_row(row_path, row)
+        write_digests(digests_path, digests)
         return 0
     except Exception as error:  # keep the raw text private
         write_detail(row_path.with_suffix(".detail"), f"{type(error).__name__}: {error}")
@@ -529,16 +627,19 @@ def row_from_saved(ordinal, saved):
                fault=saved.get("fault"))
 
 
-def run_entry(entry, args, core, run_root, rows_dir):
+def run_arm(entry, arm, schedule, args, core, run_root, rows_dir):
+    """Run one child arm in its own process and 0700 run directory."""
     ordinal, model, link = entry
-    row_path = rows_dir / f"{ordinal}.json"
-    arm = arm_dir(run_root, ordinal, "idle")
-    arm.mkdir(parents=True, exist_ok=True)
-    os.chmod(arm, 0o700)
+    arm_root = arm_dir(run_root, ordinal, arm)
+    arm_root.mkdir(parents=True, exist_ok=True)
+    os.chmod(arm_root, 0o700)
+    row_path = rows_dir / f"{ordinal}-{arm}.json"
+    digests_path = rows_dir / f"{ordinal}-{arm}.digests"
     command = [
         sys.executable, "-B", str(Path(__file__).resolve()), "--child",
-        "--core", str(core), "--run-dir", str(arm), "--cart", str(link),
-        "--row", str(row_path), "--ordinal", ordinal,
+        "--core", str(core), "--run-dir", str(arm_root), "--cart", str(link),
+        "--row", str(row_path), "--digests", str(digests_path), "--ordinal", ordinal,
+        "--arm", arm, "--schedule", schedule,
         "--frames", str(args.frames), "--boot", args.boot,
         "--model", model, "--frame-rate", args.frame_rate,
         "--headphones", args.headphones, "--orientation", args.orientation,
@@ -548,13 +649,48 @@ def run_entry(entry, args, core, run_root, rows_dir):
     try:
         result = run_child(command, args.timeout)
     finally:
-        shutil.rmtree(arm, ignore_errors=True)
+        shutil.rmtree(arm_root, ignore_errors=True)
     saved = read_row(row_path)
     if result.timed_out:
-        return timeout_row(row_path, ordinal)
-    if saved is None:
-        return Row(ordinal, "harness-error", "none")
-    return row_from_saved(ordinal, saved)
+        row = timeout_row(row_path, ordinal)
+    elif saved is None:
+        row = Row(ordinal, "harness-error", "none")
+    else:
+        row = row_from_saved(ordinal, saved)
+    return row, read_digests(digests_path), saved
+
+
+def run_entry(entry, args, core, run_root, rows_dir):
+    """Run the idle control and, when it delivered a frame, the scripted arm."""
+    ordinal = entry[0]
+    idle, idle_digests, idle_saved = run_arm(
+        entry, "idle", "fixed", args, core, run_root, rows_dir)
+    scripted = None
+    scripted_saved = None
+    divergence = None
+    merged = idle
+    if idle.frames_run >= 1:
+        scripted, scripted_digests, scripted_saved = run_arm(
+            entry, "scripted", args.schedule, args, core, run_root, rows_dir)
+        if scripted.result == "timeout" and scripted_saved is None:
+            scripted.rung = idle.rung
+        merged = merge_arms(idle, scripted)
+        divergence = differential(idle_digests, scripted_digests)
+        schedule = PRESS_SCHEDULE if args.schedule == "fixed" else ()
+        if divergence is not None and responds_awarded(divergence, schedule):
+            merged.rung = "responds"
+            merged.responds = True
+            merged.input = "proven"
+        else:
+            merged.input = "unproven"
+    merged.divergence_frame = divergence
+    # Keep one checkpoint per cart; drop the per-arm intermediates.
+    for arm in ("idle", "scripted"):
+        for suffix in (".json", ".digests", ".detail"):
+            path = rows_dir / f"{ordinal}-{arm}{suffix}"
+            if path.exists():
+                path.unlink()
+    return merged
 
 
 def profile_line(profile):
@@ -700,7 +836,12 @@ def parse_arguments():
     parser.add_argument("--run-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--cart", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--row", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--digests", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--ordinal", help=argparse.SUPPRESS)
+    parser.add_argument("--arm", choices=("idle", "scripted"), default="idle",
+                        help=argparse.SUPPRESS)
+    parser.add_argument("--schedule", choices=("fixed", "none"), default="fixed",
+                        help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.explain:
         return args
