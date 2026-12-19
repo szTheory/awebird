@@ -69,7 +69,7 @@ uint8_t awb_read(const awb_machine *m, uint32_t address)
     const uint8_t *rom = m->large_rom ? m->large_rom : m->rom;
     switch (segment) {
     case 0: return address < MONO_RAM_BYTES || awb_color_mode(m) ? m->ram[address] : 0xff;
-    case 1: return m->has_sram ? m->sram[address & (AWB_SRAM_BYTES - 1)] : 0xff;
+    case 1: return m->has_sram ? m->sram[address & (m->sram_bytes - 1)] : 0xff;
     case 2: case 3:
         return rom[(((uint32_t)m->ports[0xc2 + segment - 2] << 16) |
                     (address & 0xffff)) & m->rom_mask];
@@ -84,7 +84,7 @@ void awb_write(awb_machine *m, uint32_t address, uint8_t value)
     if (address < MONO_RAM_BYTES || (address < COLOR_RAM_BYTES && awb_color_mode(m)))
         m->ram[address] = value;
     if ((address >> 16) == 1 && m->has_sram) {
-        uint8_t *byte = &m->sram[address & (AWB_SRAM_BYTES - 1)];
+        uint8_t *byte = &m->sram[address & (m->sram_bytes - 1)];
         if (*byte != value) {
             *byte = value;
             ++m->sram_generation;

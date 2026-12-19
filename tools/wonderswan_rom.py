@@ -46,7 +46,8 @@ def tile(index, row=0):
     return 0x2000 + index * 16 + row * 2
 
 
-def cartridge(p, identity, *, portrait=False, sram=False, bank_boundary=0, color=False):
+def cartridge(p, identity, *, portrait=False, sram=False, bank_boundary=0, color=False,
+              save_type=None):
     rom = bytearray(ROM_SIZE)
     rom[0xFFFF] = bank_boundary
     rom[0x10000:0x10008] = identity
@@ -55,7 +56,9 @@ def cartridge(p, identity, *, portrait=False, sram=False, bank_boundary=0, color
     # Far jump, selected hardware, 128 KiB, selected save type, 16-bit ROM, Bandai 2001.
     struct.pack_into("<BHH", rom, ROM_SIZE - 16, 0xEA, PROGRAM_OFFSET, PROGRAM_SEGMENT)
     rom[-9] = int(color)
-    rom[-5] = int(sram)
+    # save_type overrides the authored sram flag only when supplied, so every
+    # existing caller emits byte-identical cartridges.
+    rom[-5] = int(sram) if save_type is None else save_type
     rom[-4] = 4 | portrait
     struct.pack_into("<H", rom, ROM_SIZE - 2, sum(rom[:-2]) & 0xFFFF)
     return rom

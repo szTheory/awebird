@@ -39,6 +39,12 @@ if(BUILD_TESTING)
     DEPENDS tools/generate-diagnostic.py tools/wonderswan_rom.py VERBATIM)
   add_custom_target(diagnostic_cartridges ALL DEPENDS "${landscape}" "${portrait}" "${sram_cart}" "${sram_other}")
 
+  set(type2_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-type2-sram.ws")
+  add_custom_command(OUTPUT "${type2_cart}"
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-type2-sram.py" "${type2_cart}"
+    DEPENDS tools/generate-type2-sram.py tools/wonderswan_rom.py VERBATIM)
+  add_custom_target(type2_cartridge ALL DEPENDS "${type2_cart}")
+
   add_executable(awebird-cpu-retail-boot tests/cpu-retail-boot.c)
   target_include_directories(awebird-cpu-retail-boot PRIVATE src)
   target_link_libraries(awebird-cpu-retail-boot PRIVATE awebird)
@@ -360,6 +366,11 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
   add_dependencies(awebird-sram-session diagnostic_cartridges)
   awb_warnings(awebird-sram-session)
 
+  add_executable(awebird-type2-sram tests/type2-sram.c)
+  target_link_libraries(awebird-type2-sram PRIVATE awebird)
+  add_dependencies(awebird-type2-sram type2_cartridge diagnostic_cartridges)
+  awb_warnings(awebird-type2-sram)
+
   add_executable(awebird-open-firmware tests/open-firmware.c)
   target_link_libraries(awebird-open-firmware PRIVATE awebird)
   add_dependencies(awebird-open-firmware diagnostic_cartridges)
@@ -419,6 +430,8 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
         "$<TARGET_FILE:awebird-sram-session>" "${AWB_METIS_FIRMWARE}" "${sram_cart}" "${sram_other}"
         "${PROJECT_SOURCE_DIR}/tools/sram-save.py")
     endif()
+    add_test(NAME type2_sram COMMAND awebird-type2-sram "${AWB_METIS_FIRMWARE}"
+      "${type2_cart}" "${landscape}" "${sram_cart}")
   endif()
 
   set(AWB_METIS_COLOR_FIRMWARE "" CACHE FILEPATH "Stock pinned Metis SPHINX 8 KiB firmware")

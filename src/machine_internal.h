@@ -33,7 +33,8 @@ struct awb_machine {
     uint8_t *large_rom;
     size_t rom_mask;
     uint8_t firmware[AWB_COLOR_FIRMWARE_BYTES];
-    uint8_t sram[AWB_SRAM_BYTES];
+    uint8_t sram[AWB_SRAM_MAX_BYTES];
+    size_t sram_bytes;
     uint64_t sram_generation;
     uint64_t uart_tx_start;
     unsigned uart_tx_clocks;
