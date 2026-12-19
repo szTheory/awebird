@@ -117,6 +117,57 @@ if(BUILD_TESTING)
       --core "$<TARGET_FILE:awebird_libretro>"
       --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}")
     add_test(NAME frontend_smoke COMMAND ${frontend_smoke_tool} ${frontend_smoke_inputs} --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
+
+    # A planted mode passes only on exit status 1 plus its own token on stderr.
+    function(awb_frontend_smoke_rejects name pattern)
+      add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}" "-DPATTERN=${pattern}"
+        -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+        "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
+        ${frontend_smoke_inputs} --receipt "${CMAKE_CURRENT_BINARY_DIR}/${name}-receipt.json" ${ARGN})
+    endfunction()
+    awb_frontend_smoke_rejects(frontend_smoke_no_input_rejected
+      "frontend-smoke: missing-input-cue" --perturb no-input)
+    awb_frontend_smoke_rejects(frontend_smoke_silent_audio_rejected
+      "frontend-smoke: silent-audio" --perturb silent-audio)
+    awb_frontend_smoke_rejects(frontend_smoke_uniform_video_rejected
+      "frontend-smoke: uniform-video" --perturb uniform-video)
+    awb_frontend_smoke_rejects(frontend_smoke_missing_capture_rejected
+      "frontend-smoke: missing-capture" --perturb missing-capture)
+
+    # The binary fail-closed modes run before any launch, so they do not use
+    # the shared helper's real --retroarch.
+    add_test(NAME frontend_smoke_missing_retroarch_rejected COMMAND "${CMAKE_COMMAND}"
+      "-DPATTERN=frontend-smoke: missing-retroarch"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+      "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
+      --retroarch "${CMAKE_CURRENT_BINARY_DIR}/absent-retroarch"
+      --core "$<TARGET_FILE:awebird_libretro>"
+      --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}"
+      --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend_smoke_missing_retroarch_rejected-receipt.json")
+    add_test(NAME frontend_smoke_missing_ffmpeg_rejected COMMAND "${CMAKE_COMMAND}"
+      "-DPATTERN=frontend-smoke: missing-ffmpeg"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+      "${CMAKE_COMMAND}" -E env "PATH=${CMAKE_CURRENT_BINARY_DIR}/absent-tools"
+      "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
+      --retroarch "${AWB_RETROARCH}"
+      --core "$<TARGET_FILE:awebird_libretro>"
+      --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}"
+      --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend_smoke_missing_ffmpeg_rejected-receipt.json")
+    # The stub ffmpeg is never executed: the harness stops at missing-ffprobe.
+    set(ffmpeg_only_tools "${CMAKE_CURRENT_BINARY_DIR}/smoke-ffmpeg-only-tools")
+    file(MAKE_DIRECTORY "${ffmpeg_only_tools}")
+    file(WRITE "${ffmpeg_only_tools}/ffmpeg" "#!/bin/sh\nexit 0\n")
+    file(CHMOD "${ffmpeg_only_tools}/ffmpeg" PERMISSIONS
+      OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+    add_test(NAME frontend_smoke_missing_ffprobe_rejected COMMAND "${CMAKE_COMMAND}"
+      "-DPATTERN=frontend-smoke: missing-ffprobe"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+      "${CMAKE_COMMAND}" -E env "PATH=${ffmpeg_only_tools}"
+      "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
+      --retroarch "${AWB_RETROARCH}"
+      --core "$<TARGET_FILE:awebird_libretro>"
+      --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}"
+      --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend_smoke_missing_ffprobe_rejected-receipt.json")
   endif()
   if(AWB_METIS_FIRMWARE AND AWB_METIS_COLOR_FIRMWARE)
     set(replay_tool Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-replay.py")

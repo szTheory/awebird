@@ -321,7 +321,7 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
   add_custom_command(OUTPUT "${speaker_cart}"
     COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-speaker-tone.py" "${speaker_cart}"
     DEPENDS tools/generate-speaker-tone.py tools/wonderswan_rom.py VERBATIM)
-  add_custom_target(speaker_cartridge DEPENDS "${speaker_cart}")
+  add_custom_target(speaker_cartridge ALL DEPENDS "${speaker_cart}")
   add_executable(awebird-audio-speaker tests/audio-speaker.c)
   # Resolve awb_tick_audio from the muted object instead of the production archive.
   add_executable(awebird-audio-speaker-muted tests/audio-speaker.c src/audio.c)
