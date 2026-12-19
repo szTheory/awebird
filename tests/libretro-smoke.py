@@ -375,9 +375,11 @@ def validate_receipt(document, require_pass):
                 problems.append("geometry.decoded is not a WxH shape")
 
     frames = document.get("frames")
-    if frames is not None and (not isinstance(frames, int) or isinstance(frames, bool)
-                               or frames <= 0):
-        problems.append("frames is not a positive integer")
+    if frames is not None:
+        if not isinstance(frames, int) or isinstance(frames, bool):
+            problems.append("frames is not an integer")
+        elif passing and frames <= 0:
+            problems.append("frames is not a positive integer")
 
     streams = document.get("streams")
     if streams is not None and not isinstance(streams, dict):
@@ -405,7 +407,7 @@ def validate_receipt(document, require_pass):
                 if (not isinstance(value, int) or isinstance(value, bool)
                         or value < 0):
                     problems.append(f"pcm.{field} is not a non-negative integer")
-            if isinstance(pcm.get("distinct"), int) and pcm["distinct"] < 1:
+            if passing and isinstance(pcm.get("distinct"), int) and pcm["distinct"] < 1:
                 problems.append("pcm.distinct is not at least 1")
     return problems
 
@@ -521,15 +523,18 @@ def main():
         "scope": SCOPE,
         "verdict": "pass" if not tokens else list(tokens),
     }
-    if validate_receipt(receipt, require_pass=False):
-        print(PREFIX + " receipt-incomplete", file=sys.stderr)
-        return 1
-    write_receipt(args.receipt, receipt)
-
+    # Print the named failure tokens and case directories before validating or
+    # writing the receipt, so a failing run reports its own gate rather than
+    # being preempted by a schema token.
     if tokens:
         for token in tokens:
             print(PREFIX + " " + token, file=sys.stderr)
         print(f"case directories: {input_root} {control_root}", file=sys.stderr)
+    if validate_receipt(receipt, require_pass=False):
+        print(PREFIX + " receipt-incomplete", file=sys.stderr)
+        return 1
+    write_receipt(args.receipt, receipt)
+    if tokens:
         return 1
     print(PREFIX + " pass")
     return 0
