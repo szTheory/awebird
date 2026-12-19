@@ -272,14 +272,15 @@ void retro_deinit(void)
 void retro_reset(void)
 {
     if (!session.machine) return;
-    uint8_t sram[AWB_SRAM_BYTES];
-    bool has_sram = awb_sram_size(session.machine) != 0;
-    if (has_sram && awb_copy_sram(session.machine, sram, sizeof(sram)) != AWB_OK) {
+    size_t extent = awb_sram_size(session.machine);
+    uint8_t sram[AWB_SRAM_MAX_BYTES];
+    bool has_sram = extent != 0;
+    if (has_sram && awb_copy_sram(session.machine, sram, extent) != AWB_OK) {
         report("Could not preserve SRAM on reset");
         return;
     }
     awb_status status = load_machine(session.machine, session.rom, session.rom_size);
-    if (status == AWB_OK && has_sram) status = awb_import_sram(session.machine, sram, sizeof(sram));
+    if (status == AWB_OK && has_sram) status = awb_import_sram(session.machine, sram, extent);
     if (status != AWB_OK) report(awb_status_string(status));
     session.faulted = status != AWB_OK;
     paced.count = 0;

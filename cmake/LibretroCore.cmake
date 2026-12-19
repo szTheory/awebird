@@ -73,6 +73,10 @@ if(BUILD_TESTING)
         "${AWB_METIS_FIRMWARE}" "${instructions_cart}"
         "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions-broken-${row}.ws" ${row})
     endforeach()
+    # Type-2 SRAM: a 32 KiB backing round trip, a clean reset and a refusal.
+    add_test(NAME libretro_type2 COMMAND Python3::Interpreter -B
+      "${PROJECT_SOURCE_DIR}/tests/libretro-type2.py"
+      "$<TARGET_FILE:awebird_libretro>" "${AWB_METIS_FIRMWARE}" "${type2_cart}")
   endif()
   if(AWB_CHIPS1_FIXTURE)
     if(NOT AWB_METIS_FIRMWARE)
