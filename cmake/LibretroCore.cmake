@@ -116,12 +116,17 @@ if(BUILD_TESTING)
     set(frontend_smoke_inputs --retroarch "${AWB_RETROARCH}"
       --core "$<TARGET_FILE:awebird_libretro>"
       --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}")
+    # The harness removes any receipt left by an earlier run before it does
+    # anything else, so a stale pass cannot satisfy the dependent check.
     add_test(NAME frontend_smoke COMMAND ${frontend_smoke_tool} ${frontend_smoke_inputs} --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
     # A pass receipt must be complete: identity, geometry, PCM and the paired
     # differential. The check reads the file the run wrote and never re-records.
+    # The fixture makes CTest run the writer even when only the reader is
+    # selected, so `ctest -R '^frontend_smoke_receipt$'` cannot read a stale file.
+    set_tests_properties(frontend_smoke PROPERTIES FIXTURES_SETUP frontend_smoke_artifact)
     add_test(NAME frontend_smoke_receipt COMMAND ${frontend_smoke_tool}
       --check-receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
-    set_tests_properties(frontend_smoke_receipt PROPERTIES DEPENDS frontend_smoke)
+    set_tests_properties(frontend_smoke_receipt PROPERTIES FIXTURES_REQUIRED frontend_smoke_artifact)
 
     # A planted mode passes only on exit status 1 plus its own token on stderr.
     function(awb_frontend_smoke_rejects name pattern)

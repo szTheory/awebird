@@ -448,6 +448,9 @@ def main():
     args = parse_arguments()
     if args.check_receipt is not None:
         return check_receipt(args.check_receipt)
+    # Remove a receipt left by an earlier run before doing anything else, so a
+    # failure that never reaches write_receipt cannot leave a stale pass behind.
+    args.receipt.unlink(missing_ok=True)
     tools, problem = preflight(args)
     if problem:
         print(problem, file=sys.stderr)
