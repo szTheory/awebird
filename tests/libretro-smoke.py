@@ -54,8 +54,8 @@ def file_digest(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def binary_version(path):
-    result = run([str(path), "--version"], timeout=30)
+def binary_version(path, flag):
+    result = run([str(path), flag], timeout=30)
     if result is None or result.returncode != 0:
         return ""
     lines = result.stdout.splitlines()
@@ -374,11 +374,11 @@ def main():
     receipt = {
         "core_sha256": file_digest(args.core),
         "retroarch_sha256": file_digest(args.retroarch),
-        "retroarch_version": binary_version(args.retroarch),
+        "retroarch_version": binary_version(args.retroarch, "--version"),
         "ffmpeg_sha256": file_digest(Path(ffmpeg)),
-        "ffmpeg_version": binary_version(Path(ffmpeg)),
+        "ffmpeg_version": binary_version(Path(ffmpeg), "-version"),
         "ffprobe_sha256": file_digest(Path(ffprobe)),
-        "ffprobe_version": binary_version(Path(ffprobe)),
+        "ffprobe_version": binary_version(Path(ffprobe), "-version"),
         "geometry": geometry,
         "frames": frames,
         "streams": streams,
