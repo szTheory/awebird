@@ -475,15 +475,27 @@ def main():
         frames = input_arm["frames"]
         if frames != args.max_frames:
             fail(tokens, "frame-count")
-        if video is not None and not has_non_uniform_frame(ffmpeg, input_capture):
-            fail(tokens, "uniform-video")
+        if video is not None:
+            non_uniform = has_non_uniform_frame(ffmpeg, input_capture)
+            if non_uniform is None:
+                fail(tokens, "recorder-error")
+            elif not non_uniform:
+                fail(tokens, "uniform-video")
         if audio is not None:
             pcm = pcm_statistics(ffmpeg, input_capture)
-            if pcm is None or pcm["nonzero"] == 0 or pcm["distinct"] <= 1:
+            if pcm is None:
+                fail(tokens, "recorder-error")
+            elif pcm["nonzero"] == 0 or pcm["distinct"] <= 1:
                 fail(tokens, "silent-audio")
 
     input_signatures = input_arm["signatures"] if input_arm else None
     control_signatures = control_arm["signatures"] if control_arm else None
+    # A decoded arm with no signatures means ffmpeg's frame decode failed; an
+    # absent arm already named missing-capture, so it is not reported twice.
+    if input_arm is not None and input_arm["video"] is not None and input_signatures is None:
+        fail(tokens, "recorder-error")
+    if control_arm is not None and control_arm["video"] is not None and control_signatures is None:
+        fail(tokens, "recorder-error")
     if input_signatures is not None and control_signatures is not None:
         signatures = {
             "input": len(input_signatures),
