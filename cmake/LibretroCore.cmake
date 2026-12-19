@@ -104,6 +104,20 @@ if(BUILD_TESTING)
     message(FATAL_ERROR "AWB_REQUIRE_OPEN_REPLAY needs both Metis firmware images and "
       "the Chips1 and Wondersnake fixtures")
   endif()
+  # Off by default. A local proof turns it on so a missing frontend is an error
+  # instead of a frontend_smoke test that is quietly not registered.
+  set(AWB_RETROARCH "" CACHE FILEPATH "Pinned RetroArch binary for the headless frontend smoke")
+  option(AWB_REQUIRE_FRONTEND_SMOKE "Fail configuration unless frontend_smoke can be registered" OFF)
+  if(AWB_REQUIRE_FRONTEND_SMOKE AND NOT AWB_RETROARCH)
+    message(FATAL_ERROR "AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH pointing at the pinned binary")
+  endif()
+  if(AWB_RETROARCH)
+    set(frontend_smoke_tool Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py")
+    set(frontend_smoke_inputs --retroarch "${AWB_RETROARCH}"
+      --core "$<TARGET_FILE:awebird_libretro>"
+      --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}")
+    add_test(NAME frontend_smoke COMMAND ${frontend_smoke_tool} ${frontend_smoke_inputs} --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
+  endif()
   if(AWB_METIS_FIRMWARE AND AWB_METIS_COLOR_FIRMWARE)
     set(replay_tool Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-replay.py")
     set(replay_inputs --carts "${CMAKE_CURRENT_BINARY_DIR}"
