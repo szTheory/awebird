@@ -22,10 +22,12 @@ def make_rom():
     p.store(0x7006, 0x0044)
     p.store(0x8006, 0x0055)  # Mirrors 0x0006 under the 32 KiB mask.
 
-    # Read each low byte back and publish it as marker tiles 20 through 23.
+    # Read each low byte back, publish it as marker tiles 20 through 23, and
+    # park it at SRAM 0x0010-0x0013 so awb_copy_sram exposes the read path.
     for column, offset in enumerate((0x0006, 0x1006, 0x2006, 0x7006)):
         p.ds(0x1000)
         p.word(0xA0, offset)  # mov ax, [offset]
+        p.word(0xA2, 0x0010 + column)  # mov [read-back], al
         p.emit(0x50)  # push ax
         p.ds(0)
         p.emit(0x58)  # pop ax

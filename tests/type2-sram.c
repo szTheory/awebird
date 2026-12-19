@@ -54,6 +54,12 @@ static void run_type2(const char *firmware_path, const char *cart_path)
     check_marker(sram, 0x1006, 0x22);
     check_marker(sram, 0x2006, 0x33);
     check_marker(sram, 0x7006, 0x44);
+    /* The guest reads each marker back through awb_read and parks the low byte
+     * at 0x0010-0x0013, so the 32 KiB read mask is gated here too. */
+    check_marker(sram, 0x0010, 0x55);
+    check_marker(sram, 0x0011, 0x22);
+    check_marker(sram, 0x0012, 0x33);
+    check_marker(sram, 0x0013, 0x44);
     CHECK(awb_sram_generation(machine) > 0);
     awb_destroy(machine);
     free(cart);
