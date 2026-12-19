@@ -71,7 +71,7 @@ REFUSAL_TOKENS = {
     "cartridge requires a different hardware profile": "hardware",
     "diagnostic profile requires the standard Bandai 2001 mapper": "mapper",
     "unsupported cartridge save type for the selected boot route": "save",
-    "Bandai 2001 cartridge SRAM requires exactly 8192 bytes": "save",
+    "cartridge SRAM extent does not match the declared save type": "save",
     "diagnostic profile requires an authored AweBird cartridge": "frontend",
     "The frontend did not accept XRGB8888 video": "frontend",
     "WonderSwan Color requires the firmware boot path": "frontend",

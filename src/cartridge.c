@@ -156,7 +156,7 @@ const char *awb_status_string(awb_status status)
     case AWB_NOT_LOADED: return "load a diagnostic cartridge before running";
     case AWB_MISSING_FIRMWARE: return "supply an authorized firmware image for the selected model";
     case AWB_INVALID_FIRMWARE: return "firmware must be a nonblank image of the selected model's size";
-    case AWB_INVALID_SRAM_SIZE: return "Bandai 2001 cartridge SRAM requires exactly 8192 bytes";
+    case AWB_INVALID_SRAM_SIZE: return "cartridge SRAM extent does not match the declared save type";
     case AWB_RESOURCE_EXHAUSTED: return "could not allocate cartridge ROM storage";
     case AWB_UNSUPPORTED_OPCODE: return "unsupported V30MZ instruction";
     }

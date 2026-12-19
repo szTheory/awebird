@@ -424,7 +424,7 @@ static void sram_check(lf_instance *instance, const lf_run_request *request, cha
     CHECK(memcmp(altered, rom, CART_BYTES) == 0);
     awb_lf_cartridge_request_v1 altered_request = sram_request;
     altered_request.cartridge_data = altered;
-    static const uint8_t unsupported[] = {2, 3, 4, 5, 0x10, 0x20, 0x50};
+    static const uint8_t unsupported[] = {3, 4, 5, 0x10, 0x20, 0x50};
     for (size_t i = 0; i < sizeof(unsupported); ++i) {
         with_save_type(altered, rom, unsupported[i]);
         expect_load(instance, &altered_request, LF_UNSUPPORTED, NULL);
@@ -432,6 +432,23 @@ static void sram_check(lf_instance *instance, const lf_run_request *request, cha
     check_sram(instance, progress, 0);
     step(instance, request, 5, 0);
     check_marker(request->video_data, restored_marker);
+
+    /* Save type 2 is admitted at the declared 32 KiB extent. The import must
+     * follow the load before any frame: awb_import_sram refuses a machine
+     * that has executed, and the load resets that clock. */
+    with_save_type(altered, rom, 2);
+    expect_load(instance, &altered_request, LF_OK, configuration);
+    uint8_t type2[32768] = {0};
+    lf_media_info type2_info = {.struct_size = sizeof(type2_info)};
+    CHECK(lf_copy_media(instance, type2, sizeof(type2), &type2_info) == LF_OK);
+    CHECK(type2_info.extent_bytes == 32768);
+    type2[0x1006] = 0x5A;
+    CHECK(lf_import_media(instance, AWB_LF_CARTRIDGE_SRAM, type2, sizeof(type2)) == LF_OK);
+    uint8_t small[SRAM_BYTES] = {0};
+    CHECK(lf_import_media(instance, AWB_LF_CARTRIDGE_SRAM, small, sizeof(small)) ==
+          LF_INVALID_ARGUMENT);
+    /* Reload the authored type-1 session for the remaining assertions. */
+    expect_load(instance, &sram_request, LF_OK, configuration);
 
     lf_instance *old = NULL;
     CHECK(lf_create(AWB_LF_COLOR_PROFILE, NULL, &old) == LF_OK);
