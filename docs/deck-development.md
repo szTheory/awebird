@@ -64,8 +64,9 @@ RetroArch installation and core search path.
   `*.awb` backing is stored in the frontend save directory and keyed by
   cartridge digest.
 - For an owner-local experiment, eligible ROMs are original monochrome,
-  Bandai 2001, power-of-two sizes from 128 KiB to 16 MiB with no save or
-  8 KiB SRAM. If a cart stops, the firmware or title was not qualified.
+  Bandai 2001, power-of-two sizes from 128 KiB to 16 MiB with no save,
+  8 KiB type-1 SRAM or 32 KiB type-2 SRAM. If a cart stops, the firmware or
+  title was not qualified.
   An unsupported-instruction message carries enough information to start
   debugging without sharing your game, firmware or save bytes.
 
