@@ -69,18 +69,30 @@ def verify(library, firmware, cart):
         for offset, expected in MARKERS:
             assert payload[offset] == expected, (offset, payload[offset], expected)
 
+        # Seed a sentinel at an offset the guest never writes. The read and
+        # reset arms only prove the 32 KiB payload was imported and preserved
+        # if this byte survives; a fresh zeroed save drops it and rewrites the
+        # file, so neither arm can pass vacuously.
+        identity = hashlib.sha256(cart.read_bytes()).digest()
+        seeded = bytearray(payload)
+        seeded[0x7FFF] = 0xA5
+        seeded_backing = struct.pack(">8sI32s32s", b"AWBSRAM1", EXTENT, identity,
+                                     hashlib.sha256(seeded).digest()) + bytes(seeded)
+        backing.write_bytes(seeded_backing)
+
         launch(library, firmware, cart, root, "read")
-        assert backing.read_bytes() == original
+        assert backing.read_bytes() == seeded_backing
+        assert backing.read_bytes()[HEADER_SIZE + 0x7FFF] == 0xA5
 
         launch(library, firmware, cart, root, "reset")
-        assert backing.read_bytes() == original
+        assert backing.read_bytes() == seeded_backing
+        assert backing.read_bytes()[HEADER_SIZE + 0x7FFF] == 0xA5
 
         # A valid 8 KiB backing for the same cart must be refused and preserved.
         wrong = root / "wrong"
         wrong.mkdir()
         shutil.copyfile(firmware, wrong / "awebird-aswan.bin")
         small = bytes(8192)
-        identity = hashlib.sha256(cart.read_bytes()).digest()
         refused = struct.pack(">8sI32s32s", b"AWBSRAM1", 8192, identity,
                               hashlib.sha256(small).digest()) + small
         target = backing_path(wrong, cart)
