@@ -51,6 +51,7 @@ RECEIPT_FIELDS = ("core_sha256", "retroarch_sha256", "retroarch_version",
                   "ffprobe_version", "geometry", "frames", "streams",
                   "distinct_signatures", "pcm", "scope", "verdict")
 SHA256_FIELDS = ("core_sha256", "retroarch_sha256", "ffmpeg_sha256", "ffprobe_sha256")
+VERSION_FIELDS = ("retroarch_version", "ffmpeg_version", "ffprobe_version")
 DECODE_FIELDS = ("geometry", "frames", "streams", "distinct_signatures", "pcm")
 WRITE_INPUTS = ("retroarch", "core", "landscape", "uniform", "speaker")
 
@@ -76,11 +77,19 @@ def file_digest(path):
 
 
 def binary_version(path, flag):
+    """The first output line carrying a version number, else the first line.
+
+    RetroArch's first line is the banner ``RetroArch - Frontend for libretro``;
+    its version is on a later line, so line 0 alone would carry no version.
+    """
     result = run([str(path), flag], timeout=30)
     if result is None or result.returncode != 0:
         return ""
     lines = result.stdout.splitlines()
-    return lines[0] if lines else ""
+    for line in lines:
+        if re.search(r"\d+\.\d+", line):
+            return line.strip()
+    return lines[0].strip() if lines else ""
 
 
 def preflight(args):
@@ -348,6 +357,10 @@ def validate_receipt(document, require_pass):
         value = document.get(field)
         if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
             problems.append(field + " is not a lowercase 64-hex digest")
+    for field in VERSION_FIELDS:
+        value = document.get(field)
+        if not isinstance(value, str) or not value.strip():
+            problems.append(field + " is not a non-empty string")
     if document.get("scope") != SCOPE:
         problems.append("scope is not the qualified scope sentence")
 
