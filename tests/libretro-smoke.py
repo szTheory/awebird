@@ -32,6 +32,15 @@ CASE_DIRECTORIES = ("home", "config", "cache", "data", "saves", "states", "syste
 INPUT_KEYS = [{"frame": 0, "action": 1, "param_num": 273},
               {"frame": 0, "action": 1, "param_num": 120}]
 NONE_KEYS = [{"frame": 0, "action": 1, "param_num": 0}]
+# Each planted mode names the arm A cart attribute, the arm A key file and
+# whether arm A's capture is removed after the launch. Arm B is always the
+# landscape cart with the no-press key file, so it is the clean control.
+PERTURBATIONS = {
+    "no-input": {"cart": "landscape", "keys": "keys-none.json", "unlink": False},
+    "silent-audio": {"cart": "speaker", "keys": "keys-none.json", "unlink": False},
+    "uniform-video": {"cart": "uniform", "keys": "keys-none.json", "unlink": False},
+    "missing-capture": {"cart": "landscape", "keys": "keys-input.json", "unlink": True},
+}
 
 
 def fail(tokens, token):
@@ -150,7 +159,7 @@ def write_case(root, keys_name):
     write_record_cfg(root)
 
 
-def launch(args, root, keys_name, capture):
+def launch(args, root, keys_name, capture, cart):
     """Launches RetroArch with an argv list and an explicit child environment."""
     environment = {
         "PATH": PATH,
@@ -170,7 +179,7 @@ def launch(args, root, keys_name, capture):
         "--config", str(root / "retroarch.cfg"),
         "--verbose",
         "-L", str(args.core),
-        str(args.landscape),
+        str(cart),
         f"--max-frames={args.max_frames}",
         "--record", str(capture),
         "--recordconfig", str(root / "record.cfg"),
@@ -322,30 +331,37 @@ def main():
         return 1
     ffmpeg, ffprobe = tools
 
+    perturbation = PERTURBATIONS[args.perturb] if args.perturb else None
+    input_cart = getattr(args, perturbation["cart"]) if perturbation else args.landscape
+    input_keys = perturbation["keys"] if perturbation else "keys-input.json"
     input_root = Path(tempfile.mkdtemp(prefix="awebird-smoke-"))
     input_capture = input_root / "capture.mkv"
-    write_case(input_root, "keys-input.json")
-    launch(args, input_root, "keys-input.json", input_capture)
+    write_case(input_root, input_keys)
+    launch(args, input_root, input_keys, input_capture, input_cart)
+    if perturbation and perturbation["unlink"]:
+        input_capture.unlink(missing_ok=True)
 
     control_root = Path(tempfile.mkdtemp(prefix="awebird-smoke-"))
     control_capture = control_root / "capture.mkv"
     write_case(control_root, "keys-none.json")
-    launch(args, control_root, "keys-none.json", control_capture)
+    launch(args, control_root, "keys-none.json", control_capture, args.landscape)
 
     tokens = []
     input_arm = decode_arm(ffprobe, ffmpeg, input_capture, tokens)
     control_arm = decode_arm(ffprobe, ffmpeg, control_capture, tokens)
 
-    geometry = {"declared": f"{GEOMETRY[0]}x{GEOMETRY[1]}", "decoded": None}
+    geometry = None
     frames = None
-    streams = {"video": None, "audio": None}
+    streams = None
     pcm = None
+    signatures = None
 
     if input_arm is not None:
         video, audio = input_arm["video"], input_arm["audio"]
         streams = {"video": video, "audio": audio}
         if video is not None:
-            geometry["decoded"] = f"{video['width']}x{video['height']}"
+            geometry = {"declared": f"{GEOMETRY[0]}x{GEOMETRY[1]}",
+                        "decoded": f"{video['width']}x{video['height']}"}
             if (video["width"], video["height"]) != GEOMETRY:
                 fail(tokens, "geometry-mismatch")
         frames = input_arm["frames"]
@@ -360,14 +376,12 @@ def main():
 
     input_signatures = input_arm["signatures"] if input_arm else None
     control_signatures = control_arm["signatures"] if control_arm else None
-    signatures = {
-        "input": len(input_signatures) if input_signatures is not None else None,
-        "control": len(control_signatures) if control_signatures is not None else None,
-        "input_only": (len(input_signatures - control_signatures)
-                       if input_signatures is not None and control_signatures is not None
-                       else None),
-    }
     if input_signatures is not None and control_signatures is not None:
+        signatures = {
+            "input": len(input_signatures),
+            "control": len(control_signatures),
+            "input_only": len(input_signatures - control_signatures),
+        }
         if len(input_signatures) < 2 or not (input_signatures - control_signatures):
             fail(tokens, "missing-input-cue")
 
@@ -407,6 +421,8 @@ def parse_arguments():
     parser.add_argument("--speaker", type=Path, required=True)
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--max-frames", type=int, default=DEFAULT_MAX_FRAMES)
+    parser.add_argument("--perturb", choices=tuple(PERTURBATIONS),
+                        help="self-test: run one planted failure mode")
     args = parser.parse_args()
     for attribute in ("retroarch", "core", "landscape", "uniform", "speaker", "receipt"):
         setattr(args, attribute, getattr(args, attribute).resolve())
