@@ -2,7 +2,9 @@
 
 The verdict is decoded out of the capture; a RetroArch log line, exit code or
 callback count is never a pass condition. The smoke proves the direct-boot
-frontend and recorder path only.
+frontend and recorder path only. `--check-receipt` validates a written receipt
+against the required schema so a green run cannot be read as a pass while an
+identity field or the scope statement is missing.
 """
 
 import argparse
@@ -41,6 +43,16 @@ PERTURBATIONS = {
     "uniform-video": {"cart": "uniform", "keys": "keys-none.json", "unlink": False},
     "missing-capture": {"cart": "landscape", "keys": "keys-input.json", "unlink": True},
 }
+# Every receipt key. The four identity digests and the three version strings
+# are always present; the decode-derived fields are null only when the verdict
+# is not pass, because an absent capture cannot be measured.
+RECEIPT_FIELDS = ("core_sha256", "retroarch_sha256", "retroarch_version",
+                  "ffmpeg_sha256", "ffmpeg_version", "ffprobe_sha256",
+                  "ffprobe_version", "geometry", "frames", "streams",
+                  "distinct_signatures", "pcm", "scope", "verdict")
+SHA256_FIELDS = ("core_sha256", "retroarch_sha256", "ffmpeg_sha256", "ffprobe_sha256")
+DECODE_FIELDS = ("geometry", "frames", "streams", "distinct_signatures", "pcm")
+WRITE_INPUTS = ("retroarch", "core", "landscape", "uniform", "speaker")
 
 
 def fail(tokens, token):
@@ -318,6 +330,100 @@ def decode_arm(ffprobe, ffmpeg, capture, tokens):
     }
 
 
+def validate_receipt(document, require_pass):
+    """Returns every problem in a receipt; an empty list means complete.
+
+    Every field is always required and the scope must match exactly. The
+    decode-derived fields may be null when the verdict is not pass; a pass
+    receipt must measure them, and require_pass also demands the paired
+    differential so a planted failure receipt is never accepted as a pass.
+    """
+    if not isinstance(document, dict):
+        return ["receipt is not a JSON object"]
+    problems = []
+    missing = [field for field in RECEIPT_FIELDS if field not in document]
+    if missing:
+        problems.append("missing fields: " + ", ".join(missing))
+    for field in SHA256_FIELDS:
+        value = document.get(field)
+        if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            problems.append(field + " is not a lowercase 64-hex digest")
+    if document.get("scope") != SCOPE:
+        problems.append("scope is not the qualified scope sentence")
+
+    verdict = document.get("verdict")
+    passing = verdict == "pass"
+    if not passing and not (isinstance(verdict, list) and verdict
+                            and all(isinstance(token, str) for token in verdict)):
+        problems.append("verdict is neither pass nor a non-empty token list")
+    if require_pass and not passing:
+        problems.append("verdict is not pass")
+    for field in DECODE_FIELDS:
+        if passing and document.get(field) is None:
+            problems.append(field + " is null on a pass receipt")
+
+    geometry = document.get("geometry")
+    if geometry is not None:
+        if not isinstance(geometry, dict):
+            problems.append("geometry is not an object")
+        else:
+            if geometry.get("declared") != f"{GEOMETRY[0]}x{GEOMETRY[1]}":
+                problems.append("geometry.declared is not the declared geometry")
+            decoded = geometry.get("decoded")
+            if (not isinstance(decoded, str)
+                    or re.fullmatch(r"[0-9]+x[0-9]+", decoded) is None):
+                problems.append("geometry.decoded is not a WxH shape")
+
+    frames = document.get("frames")
+    if frames is not None and (not isinstance(frames, int) or isinstance(frames, bool)
+                               or frames <= 0):
+        problems.append("frames is not a positive integer")
+
+    streams = document.get("streams")
+    if streams is not None and not isinstance(streams, dict):
+        problems.append("streams is not an object")
+
+    signatures = document.get("distinct_signatures")
+    if signatures is not None:
+        if not isinstance(signatures, dict):
+            problems.append("distinct_signatures is not an object")
+        elif require_pass:
+            for field, minimum in (("input", 2), ("input_only", 1)):
+                value = signatures.get(field)
+                if (not isinstance(value, int) or isinstance(value, bool)
+                        or value < minimum):
+                    problems.append(
+                        f"distinct_signatures.{field} is not at least {minimum}")
+
+    pcm = document.get("pcm")
+    if pcm is not None:
+        if not isinstance(pcm, dict):
+            problems.append("pcm is not an object")
+        else:
+            for field in ("samples", "nonzero", "distinct"):
+                value = pcm.get(field)
+                if (not isinstance(value, int) or isinstance(value, bool)
+                        or value < 0):
+                    problems.append(f"pcm.{field} is not a non-negative integer")
+            if isinstance(pcm.get("distinct"), int) and pcm["distinct"] < 1:
+                problems.append("pcm.distinct is not at least 1")
+    return problems
+
+
+def check_receipt(path):
+    """Validates a written receipt; any problem is one receipt-incomplete line."""
+    try:
+        document = json.loads(path.read_text())
+    except (OSError, ValueError):
+        print(PREFIX + " receipt-incomplete", file=sys.stderr)
+        return 1
+    if validate_receipt(document, require_pass=True):
+        print(PREFIX + " receipt-incomplete", file=sys.stderr)
+        return 1
+    print(PREFIX + " pass")
+    return 0
+
+
 def write_receipt(path, document):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, indent=1) + "\n")
@@ -325,6 +431,8 @@ def write_receipt(path, document):
 
 def main():
     args = parse_arguments()
+    if args.check_receipt is not None:
+        return check_receipt(args.check_receipt)
     tools, problem = preflight(args)
     if problem:
         print(problem, file=sys.stderr)
@@ -401,6 +509,9 @@ def main():
         "scope": SCOPE,
         "verdict": "pass" if not tokens else list(tokens),
     }
+    if validate_receipt(receipt, require_pass=False):
+        print(PREFIX + " receipt-incomplete", file=sys.stderr)
+        return 1
     write_receipt(args.receipt, receipt)
 
     if tokens:
@@ -414,18 +525,29 @@ def main():
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--retroarch", type=Path, required=True)
-    parser.add_argument("--core", type=Path, required=True)
-    parser.add_argument("--landscape", type=Path, required=True)
-    parser.add_argument("--uniform", type=Path, required=True)
-    parser.add_argument("--speaker", type=Path, required=True)
-    parser.add_argument("--receipt", type=Path, required=True)
+    parser.add_argument("--retroarch", type=Path)
+    parser.add_argument("--core", type=Path)
+    parser.add_argument("--landscape", type=Path)
+    parser.add_argument("--uniform", type=Path)
+    parser.add_argument("--speaker", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--receipt", type=Path, metavar="PATH",
+                      help="write this run's receipt")
+    mode.add_argument("--check-receipt", type=Path, metavar="PATH",
+                      help="validate a written receipt against its schema")
     parser.add_argument("--max-frames", type=int, default=DEFAULT_MAX_FRAMES)
     parser.add_argument("--perturb", choices=tuple(PERTURBATIONS),
                         help="self-test: run one planted failure mode")
     args = parser.parse_args()
-    for attribute in ("retroarch", "core", "landscape", "uniform", "speaker", "receipt"):
-        setattr(args, attribute, getattr(args, attribute).resolve())
+    if args.receipt is not None:
+        missing = [name for name in WRITE_INPUTS if getattr(args, name) is None]
+        if missing:
+            parser.error("write mode needs " + ", ".join(
+                "--" + name.replace("_", "-") for name in missing))
+    for attribute in WRITE_INPUTS + ("receipt", "check_receipt"):
+        value = getattr(args, attribute)
+        if value is not None:
+            setattr(args, attribute, value.resolve())
     return args
 
 

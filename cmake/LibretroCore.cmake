@@ -117,6 +117,11 @@ if(BUILD_TESTING)
       --core "$<TARGET_FILE:awebird_libretro>"
       --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}")
     add_test(NAME frontend_smoke COMMAND ${frontend_smoke_tool} ${frontend_smoke_inputs} --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
+    # A pass receipt must be complete: identity, geometry, PCM and the paired
+    # differential. The check reads the file the run wrote and never re-records.
+    add_test(NAME frontend_smoke_receipt COMMAND ${frontend_smoke_tool}
+      --check-receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
+    set_tests_properties(frontend_smoke_receipt PROPERTIES DEPENDS frontend_smoke)
 
     # A planted mode passes only on exit status 1 plus its own token on stderr.
     function(awb_frontend_smoke_rejects name pattern)
