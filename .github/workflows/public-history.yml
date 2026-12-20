@@ -48,10 +48,132 @@ jobs:
           cmake --build build-trace --parallel 2
           ctest --test-dir build-trace --output-on-failure
 
+  # Runs the pinned headless frontend smoke on every pull request. The pinned
+  # .deb files are verified by SHA-256 before install, and a missing frontend,
+  # registration or capture must turn this job red, never skipped or green.
+  frontend-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        timeout-minutes: 5
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare the smoke temp directory
+        timeout-minutes: 1
+        run: |
+          mkdir -p "$RUNNER_TEMP/awebird-smoke"
+          echo "TMPDIR=$RUNNER_TEMP/awebird-smoke" >> "$GITHUB_ENV"
+      - name: Install pinned RetroArch
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg curl ca-certificates
+          mkdir -p "$RUNNER_TEMP/retroarch-debs"
+          curl -L --fail -o "$RUNNER_TEMP/retroarch-debs/retroarch.deb" \
+            "https://ppa.launchpadcontent.net/libretro/stable/ubuntu/pool/main/r/retroarch/retroarch_1.22.2+ppa1.1-1~ubuntu24.04.1_amd64.deb"
+          echo "44bf0da82afb609d2f8631d3cabf3298ddccb060456987f31c4a9265d8d15774  $RUNNER_TEMP/retroarch-debs/retroarch.deb" | sha256sum -c -
+          curl -L --fail -o "$RUNNER_TEMP/retroarch-debs/libretro-core-info.deb" \
+            "https://ppa.launchpadcontent.net/libretro/stable/ubuntu/pool/main/libr/libretro-core-info/libretro-core-info_1.22.2+ppa1.1-1~ubuntu24.04.1_all.deb"
+          echo "d625f579cf29466fc7d117b58e16a24582262fc9e8bf478acd924f6d463928b3  $RUNNER_TEMP/retroarch-debs/libretro-core-info.deb" | sha256sum -c -
+          sudo apt-get install --yes --no-install-recommends \
+            "$RUNNER_TEMP/retroarch-debs/retroarch.deb" \
+            "$RUNNER_TEMP/retroarch-debs/libretro-core-info.deb"
+          test "$(sha256sum /usr/games/retroarch | cut -d' ' -f1)" = \
+            "b07969964d995b39ddc5716986b8809c2888be5e93d4745b597c353d670bdd4a"
+      - name: Configure
+        timeout-minutes: 5
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBRETRO=ON -DAWB_RETROARCH=/usr/games/retroarch -DAWB_REQUIRE_FRONTEND_SMOKE=ON
+      - name: Build the core and fixtures
+        timeout-minutes: 15
+        run: cmake --build build --target awebird_libretro diagnostic_cartridges sweep_fixtures speaker_cartridge --parallel 2
+      - name: Run the frontend smoke
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          SECONDS=0
+          ctest --test-dir build -R '^frontend_smoke' --output-on-failure --no-tests=error 2>&1 | tee "$TMPDIR/frontend-smoke-ctest.log"
+          status=$?
+          echo "FRONTEND_SMOKE_CTEST_SECONDS=$SECONDS" >> "$GITHUB_ENV"
+          echo "FRONTEND_SMOKE_CTEST_STATUS=$status" >> "$GITHUB_ENV"
+          exit "$status"
+      - name: Prove the registration gate is red
+        timeout-minutes: 5
+        run: |
+          if cmake -S . -B build-red-unset -DAWB_ENABLE_LIBRETRO=ON -DAWB_LIBRETRO_HEADER="$PWD/build/libretro-abi/libretro.h" -DAWB_REQUIRE_FRONTEND_SMOKE=ON > build-red-unset.log 2>&1; then
+            echo "configure unexpectedly succeeded without AWB_RETROARCH"
+            exit 1
+          fi
+          grep -F 'AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH pointing at the pinned binary' build-red-unset.log
+          if cmake -S . -B build-red-missing -DAWB_ENABLE_LIBRETRO=ON -DAWB_LIBRETRO_HEADER="$PWD/build/libretro-abi/libretro.h" -DAWB_REQUIRE_FRONTEND_SMOKE=ON -DAWB_RETROARCH=/nonexistent/retroarch > build-red-missing.log 2>&1; then
+            echo "configure unexpectedly accepted a nonexistent AWB_RETROARCH"
+            exit 1
+          fi
+          grep -F 'AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH pointing at the pinned binary' build-red-missing.log
+      - name: Prove the capture gate is red
+        timeout-minutes: 5
+        run: ctest --test-dir build -R '^frontend_smoke_missing_capture_rejected$' --output-on-failure --no-tests=error
+      - name: ffprobe stream and format dump
+        if: always()
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          smoke_dir="${TMPDIR:-$RUNNER_TEMP/awebird-smoke}"
+          found=0
+          while IFS= read -r -d '' capture; do
+            found=1
+            if ! ffprobe -v error -show_streams -show_format "$capture" > "$(dirname "$capture")/ffprobe.txt" 2>&1; then
+              echo "ffprobe failed" >> "$(dirname "$capture")/ffprobe.txt"
+            fi
+          done < <(find "$smoke_dir" -type f -name capture.mkv -print0 2>/dev/null)
+          if [ "$found" -eq 0 ]; then
+            mkdir -p "$smoke_dir"
+            echo "no capture was found" > "$smoke_dir/ffprobe.txt"
+          fi
+      - name: Write the CI receipt
+        if: always()
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          smoke_dir="${TMPDIR:-$RUNNER_TEMP/awebird-smoke}"
+          mkdir -p "$smoke_dir"
+          retroarch_binary_sha256="$(sha256sum /usr/games/retroarch 2>/dev/null | cut -d' ' -f1)"
+          cat > "$smoke_dir/ci-receipt.json" <<EOF
+          {
+            "job": "frontend-smoke",
+            "commit": "${GITHUB_SHA}",
+            "runner": "${RUNNER_OS}",
+            "retroarch_deb_sha256": "44bf0da82afb609d2f8631d3cabf3298ddccb060456987f31c4a9265d8d15774",
+            "libretro_core_info_deb_sha256": "d625f579cf29466fc7d117b58e16a24582262fc9e8bf478acd924f6d463928b3",
+            "retroarch_binary_sha256": "${retroarch_binary_sha256}",
+            "frontend_smoke_ctest_seconds": ${FRONTEND_SMOKE_CTEST_SECONDS:-0},
+            "frontend_smoke_ctest_status": ${FRONTEND_SMOKE_CTEST_STATUS:--1},
+            "scope": "Proves the direct-boot frontend and recorder path only; not the owner's firmware or game route, and not timing, FPS or latency."
+          }
+          EOF
+      - name: Upload frontend-smoke evidence
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: frontend-smoke-evidence
+          path: |
+            ${{ runner.temp }}/awebird-smoke/
+            ${{ runner.temp }}/awebird-smoke/frontend-smoke-ctest.log
+            build/frontend-smoke-receipt.json
+            build/frontend_smoke_*-receipt.json
+            build-red-unset.log
+            build-red-missing.log
+          retention-days: 7
+          if-no-files-found: warn
+
   # The only check branch protection should name. Jobs can be added, renamed or
   # split above without touching repository settings.
   required:
-    needs: [private-paths, diagnostic]
+    needs: [private-paths, diagnostic, frontend-smoke]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

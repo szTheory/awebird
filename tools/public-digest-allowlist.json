@@ -1,1 +1,7 @@
-{}
+{
+  ".github/workflows/public-history.yml": [
+    "44bf0da82afb609d2f8631d3cabf3298ddccb060456987f31c4a9265d8d15774",
+    "d625f579cf29466fc7d117b58e16a24582262fc9e8bf478acd924f6d463928b3",
+    "b07969964d995b39ddc5716986b8809c2888be5e93d4745b597c353d670bdd4a"
+  ]
+}
