@@ -108,7 +108,7 @@ if(BUILD_TESTING)
   # instead of a frontend_smoke test that is quietly not registered.
   set(AWB_RETROARCH "" CACHE FILEPATH "Pinned RetroArch binary for the headless frontend smoke")
   option(AWB_REQUIRE_FRONTEND_SMOKE "Fail configuration unless frontend_smoke can be registered" OFF)
-  if(AWB_REQUIRE_FRONTEND_SMOKE AND NOT AWB_RETROARCH)
+  if(AWB_REQUIRE_FRONTEND_SMOKE AND NOT EXISTS "${AWB_RETROARCH}")
     message(FATAL_ERROR "AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH pointing at the pinned binary")
   endif()
   if(AWB_RETROARCH)
@@ -123,10 +123,10 @@ if(BUILD_TESTING)
     # differential. The check reads the file the run wrote and never re-records.
     # The fixture makes CTest run the writer even when only the reader is
     # selected, so `ctest -R '^frontend_smoke_receipt$'` cannot read a stale file.
-    set_tests_properties(frontend_smoke PROPERTIES FIXTURES_SETUP frontend_smoke_artifact)
+    set_tests_properties(frontend_smoke PROPERTIES FIXTURES_SETUP frontend_smoke_artifact TIMEOUT 180)
     add_test(NAME frontend_smoke_receipt COMMAND ${frontend_smoke_tool}
       --check-receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
-    set_tests_properties(frontend_smoke_receipt PROPERTIES FIXTURES_REQUIRED frontend_smoke_artifact)
+    set_tests_properties(frontend_smoke_receipt PROPERTIES FIXTURES_REQUIRED frontend_smoke_artifact TIMEOUT 60)
 
     # A planted mode passes only on exit status 1 plus its own token on stderr.
     function(awb_frontend_smoke_rejects name pattern)
@@ -134,6 +134,7 @@ if(BUILD_TESTING)
         -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
         "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
         ${frontend_smoke_inputs} --receipt "${CMAKE_CURRENT_BINARY_DIR}/${name}-receipt.json" ${ARGN})
+      set_tests_properties(${name} PROPERTIES TIMEOUT 120)
     endfunction()
     awb_frontend_smoke_rejects(frontend_smoke_no_input_rejected
       "frontend-smoke: missing-input-cue" --perturb no-input)
@@ -178,6 +179,7 @@ if(BUILD_TESTING)
       --core "$<TARGET_FILE:awebird_libretro>"
       --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}"
       --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend_smoke_missing_ffprobe_rejected-receipt.json")
+    set_tests_properties(frontend_smoke_missing_retroarch_rejected frontend_smoke_missing_ffmpeg_rejected frontend_smoke_missing_ffprobe_rejected PROPERTIES TIMEOUT 60)
   endif()
   if(AWB_METIS_FIRMWARE AND AWB_METIS_COLOR_FIRMWARE)
     set(replay_tool Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-replay.py")
