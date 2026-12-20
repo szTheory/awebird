@@ -41,12 +41,12 @@ jobs:
           echo "METIS_COLOR_FIRMWARE=$metis/ipl_sphinx.bin" >> "$GITHUB_ENV"
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBFUTURO=ON -DAWB_ENABLE_LIBRETRO=ON -DAWB_METIS_FIRMWARE="$METIS_FIRMWARE" -DAWB_METIS_COLOR_FIRMWARE="$METIS_COLOR_FIRMWARE"
       - run: cmake --build build --parallel 2
-      - run: ctest --test-dir build --output-on-failure
+      - run: ctest --test-dir build --output-on-failure --no-tests=error
       - name: Verify the standalone trace against the production machine
         run: |
           cmake -S tools/trace -B build-trace -DCMAKE_BUILD_TYPE=Release -DAWB_BUILD_TRACE=ON
           cmake --build build-trace --parallel 2
-          ctest --test-dir build-trace --output-on-failure
+          ctest --test-dir build-trace --output-on-failure --no-tests=error
 
   # Runs the pinned headless frontend smoke on every pull request. The pinned
   # .deb files are verified by SHA-256 before install, and a missing frontend,
@@ -182,4 +182,4 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          for result in $RESULTS; do [ "$result" = success ]; done
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
