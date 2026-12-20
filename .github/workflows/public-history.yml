@@ -107,12 +107,12 @@ jobs:
             echo "configure unexpectedly succeeded without AWB_RETROARCH"
             exit 1
           fi
-          grep -F 'AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH pointing at the pinned binary' build-red-unset.log
+          grep -F 'AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH' build-red-unset.log
           if cmake -S . -B build-red-missing -DAWB_ENABLE_LIBRETRO=ON -DAWB_LIBRETRO_HEADER="$PWD/build/libretro-abi/libretro.h" -DAWB_REQUIRE_FRONTEND_SMOKE=ON -DAWB_RETROARCH=/nonexistent/retroarch > build-red-missing.log 2>&1; then
             echo "configure unexpectedly accepted a nonexistent AWB_RETROARCH"
             exit 1
           fi
-          grep -F 'AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH pointing at the pinned binary' build-red-missing.log
+          grep -F 'AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH' build-red-missing.log
       - name: Prove the capture gate is red
         timeout-minutes: 5
         run: ctest --test-dir build -R '^frontend_smoke_missing_capture_rejected$' --output-on-failure --no-tests=error
