@@ -180,7 +180,7 @@ def write_case(root, keys_name):
     write_record_cfg(root)
 
 
-def launch(args, root, keys_name, capture, cart):
+def launch(args, root, capture, cart):
     """Launches RetroArch with an argv list and an explicit child environment."""
     environment = {
         "PATH": PATH,
@@ -463,14 +463,14 @@ def main():
     input_root = Path(tempfile.mkdtemp(prefix="awebird-smoke-"))
     input_capture = input_root / "capture.mkv"
     write_case(input_root, input_keys)
-    launch(args, input_root, input_keys, input_capture, input_cart)
+    launch(args, input_root, input_capture, input_cart)
     if perturbation and perturbation["unlink"]:
         input_capture.unlink(missing_ok=True)
 
     control_root = Path(tempfile.mkdtemp(prefix="awebird-smoke-"))
     control_capture = control_root / "capture.mkv"
     write_case(control_root, "keys-none.json")
-    launch(args, control_root, "keys-none.json", control_capture, args.landscape)
+    launch(args, control_root, control_capture, args.landscape)
 
     tokens = []
     input_arm = decode_arm(ffprobe, ffmpeg, input_capture, tokens)
@@ -572,6 +572,8 @@ def parse_arguments():
     parser.add_argument("--perturb", choices=tuple(PERTURBATIONS),
                         help="self-test: run one planted failure mode")
     args = parser.parse_args()
+    if args.max_frames < 1:
+        parser.error("--max-frames must be positive")
     if args.receipt is not None:
         missing = [name for name in WRITE_INPUTS if getattr(args, name) is None]
         if missing:
