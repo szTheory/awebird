@@ -10,6 +10,18 @@ static bool valid_rom_extent(size_t size, uint8_t code, bool cold_boot)
            size == ((size_t)bank_counts[code] << 16);
 }
 
+/* footer[11] is the WSdev save type/size byte. Only the authored 8 KiB
+ * geometry and the documented 32 KiB type-2 geometry are admitted. */
+static size_t save_extent(uint8_t save)
+{
+    switch (save) {
+    case 0: return 0;
+    case 1: return AWB_SRAM_BYTES; /* authored profile; documented divergence */
+    case 2: return 32768u;         /* WSdev $02 and beetle-wswan */
+    default: return 0;             /* refused below */
+    }
+}
+
 static awb_status load_cart(awb_machine *m, const void *data, size_t size, bool firmware, bool sphinx)
 {
     if (!m || !data) return AWB_INVALID_ARGUMENT;
@@ -20,8 +32,8 @@ static awb_status load_cart(awb_machine *m, const void *data, size_t size, bool 
     if (!valid_rom_extent(size, footer[10], firmware)) return AWB_INVALID_ROM_SIZE;
     if (footer[7] > (sphinx ? 1 : 0)) return AWB_UNSUPPORTED_HARDWARE;
     if (footer[13] != 0) return AWB_UNSUPPORTED_MAPPER;
-    bool has_sram = footer[11] == 1;
-    if (footer[11] && !(firmware && has_sram)) return AWB_UNSUPPORTED_SAVE;
+    size_t extent = save_extent(footer[11]);
+    if (footer[11] && !(firmware && extent)) return AWB_UNSUPPORTED_SAVE;
     if ((footer[12] & 0xf2) != 0 || footer[0] != 0xea || (footer[5] & 15u)) return AWB_INVALID_FOOTER;
     uint16_t sum = 0;
     for (size_t i = 0; i < size - 2; ++i) sum = (uint16_t)(sum + rom[i]);
@@ -49,7 +61,8 @@ static awb_status load_cart(awb_machine *m, const void *data, size_t size, bool 
     if (!large_rom) memcpy(m->rom, rom, size);
     m->loaded = true;
     m->sphinx = sphinx;
-    m->has_sram = has_sram;
+    m->sram_bytes = extent;
+    m->has_sram = extent != 0;
     m->portrait = (footer[12] & 1) != 0;
     m->cpu.cs = 0xffff;
     m->cpu.flags = 2;
@@ -102,7 +115,7 @@ awb_status awb_load_color_with_firmware(awb_machine *m, const void *rom, size_t 
 
 size_t awb_sram_size(const awb_machine *m)
 {
-    return m && m->has_sram ? AWB_SRAM_BYTES : 0;
+    return m ? m->sram_bytes : 0;
 }
 
 uint64_t awb_sram_generation(const awb_machine *m)
@@ -114,7 +127,7 @@ awb_status awb_import_sram(awb_machine *m, const void *bytes, size_t size)
 {
     if (!m || !bytes || m->execution.clocks || m->faulted) return AWB_INVALID_ARGUMENT;
     if (!m->has_sram) return AWB_UNSUPPORTED_SAVE;
-    if (size != AWB_SRAM_BYTES) return AWB_INVALID_SRAM_SIZE;
+    if (size != m->sram_bytes) return AWB_INVALID_SRAM_SIZE;
     memcpy(m->sram, bytes, size);
     return AWB_OK;
 }
@@ -123,7 +136,7 @@ awb_status awb_copy_sram(const awb_machine *m, void *bytes, size_t size)
 {
     if (!m || !bytes) return AWB_INVALID_ARGUMENT;
     if (!m->has_sram) return AWB_UNSUPPORTED_SAVE;
-    if (size != AWB_SRAM_BYTES) return AWB_INVALID_SRAM_SIZE;
+    if (size != m->sram_bytes) return AWB_INVALID_SRAM_SIZE;
     memcpy(bytes, m->sram, size);
     return AWB_OK;
 }
@@ -143,7 +156,7 @@ const char *awb_status_string(awb_status status)
     case AWB_NOT_LOADED: return "load a diagnostic cartridge before running";
     case AWB_MISSING_FIRMWARE: return "supply an authorized firmware image for the selected model";
     case AWB_INVALID_FIRMWARE: return "firmware must be a nonblank image of the selected model's size";
-    case AWB_INVALID_SRAM_SIZE: return "Bandai 2001 cartridge SRAM requires exactly 8192 bytes";
+    case AWB_INVALID_SRAM_SIZE: return "cartridge SRAM extent does not match the declared save type";
     case AWB_RESOURCE_EXHAUSTED: return "could not allocate cartridge ROM storage";
     case AWB_UNSUPPORTED_OPCODE: return "unsupported V30MZ instruction";
     }

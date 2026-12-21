@@ -12,6 +12,19 @@ static bool uart_tx_busy(const awb_machine *m)
     return m->execution.clocks - m->uart_tx_start < m->uart_tx_clocks;
 }
 
+/* Segment 1 is masked by the cartridge's declared extent. The planted mutant
+ * pins the mask to the authored 8 KiB geometry; the loader and awb_sram_size
+ * stay untouched, so the mutant still admits type 2 and reports 32768. */
+static size_t sram_mask(const awb_machine *m)
+{
+#ifdef AWB_TEST_SRAM_MASK_8K
+    (void)m;
+    return AWB_SRAM_BYTES - 1;
+#else
+    return m->sram_bytes - 1;
+#endif
+}
+
 static unsigned port_word(const awb_machine *m, unsigned port)
 {
     return m->ports[port] | ((unsigned)m->ports[port + 1] << 8);
@@ -69,7 +82,7 @@ uint8_t awb_read(const awb_machine *m, uint32_t address)
     const uint8_t *rom = m->large_rom ? m->large_rom : m->rom;
     switch (segment) {
     case 0: return address < MONO_RAM_BYTES || awb_color_mode(m) ? m->ram[address] : 0xff;
-    case 1: return m->has_sram ? m->sram[address & (AWB_SRAM_BYTES - 1)] : 0xff;
+    case 1: return m->has_sram ? m->sram[address & sram_mask(m)] : 0xff;
     case 2: case 3:
         return rom[(((uint32_t)m->ports[0xc2 + segment - 2] << 16) |
                     (address & 0xffff)) & m->rom_mask];
@@ -84,7 +97,7 @@ void awb_write(awb_machine *m, uint32_t address, uint8_t value)
     if (address < MONO_RAM_BYTES || (address < COLOR_RAM_BYTES && awb_color_mode(m)))
         m->ram[address] = value;
     if ((address >> 16) == 1 && m->has_sram) {
-        uint8_t *byte = &m->sram[address & (AWB_SRAM_BYTES - 1)];
+        uint8_t *byte = &m->sram[address & sram_mask(m)];
         if (*byte != value) {
             *byte = value;
             ++m->sram_generation;

@@ -9,7 +9,7 @@ typedef struct {
     char *path;
     int lock;
     uint8_t identity[SHA256_BYTES];
-    uint8_t previous[AWB_SRAM_BYTES];
+    uint8_t previous[AWB_SRAM_MAX_BYTES];
 } awb_backing;
 
 const char *awb_backing_open(awb_backing *backing, awb_machine *machine, const char *directory,

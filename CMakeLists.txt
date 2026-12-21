@@ -39,6 +39,12 @@ if(BUILD_TESTING)
     DEPENDS tools/generate-diagnostic.py tools/wonderswan_rom.py VERBATIM)
   add_custom_target(diagnostic_cartridges ALL DEPENDS "${landscape}" "${portrait}" "${sram_cart}" "${sram_other}")
 
+  set(type2_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-type2-sram.ws")
+  add_custom_command(OUTPUT "${type2_cart}"
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-type2-sram.py" "${type2_cart}"
+    DEPENDS tools/generate-type2-sram.py tools/wonderswan_rom.py VERBATIM)
+  add_custom_target(type2_cartridge ALL DEPENDS "${type2_cart}")
+
   add_executable(awebird-cpu-retail-boot tests/cpu-retail-boot.c)
   target_include_directories(awebird-cpu-retail-boot PRIVATE src)
   target_link_libraries(awebird-cpu-retail-boot PRIVATE awebird)
@@ -315,7 +321,7 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
   add_custom_command(OUTPUT "${speaker_cart}"
     COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-speaker-tone.py" "${speaker_cart}"
     DEPENDS tools/generate-speaker-tone.py tools/wonderswan_rom.py VERBATIM)
-  add_custom_target(speaker_cartridge DEPENDS "${speaker_cart}")
+  add_custom_target(speaker_cartridge ALL DEPENDS "${speaker_cart}")
   add_executable(awebird-audio-speaker tests/audio-speaker.c)
   # Resolve awb_tick_audio from the muted object instead of the production archive.
   add_executable(awebird-audio-speaker-muted tests/audio-speaker.c src/audio.c)
@@ -360,6 +366,21 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
   add_dependencies(awebird-sram-session diagnostic_cartridges)
   awb_warnings(awebird-sram-session)
 
+  add_executable(awebird-type2-sram tests/type2-sram.c)
+  target_link_libraries(awebird-type2-sram PRIVATE awebird)
+  add_dependencies(awebird-type2-sram type2_cartridge diagnostic_cartridges)
+  awb_warnings(awebird-type2-sram)
+
+  # Planted failure: the machine still admits type 2 at 32768, but segment 1
+  # masks to the authored 8 KiB geometry. The test must fail at the named
+  # 0x1006 marker, not at load.
+  awb_machine_library(awebird_type2_8k)
+  target_compile_definitions(awebird_type2_8k PRIVATE AWB_TEST_SRAM_MASK_8K)
+  add_executable(awebird-type2-sram-mutant tests/type2-sram.c)
+  target_link_libraries(awebird-type2-sram-mutant PRIVATE awebird_type2_8k)
+  add_dependencies(awebird-type2-sram-mutant type2_cartridge diagnostic_cartridges)
+  awb_warnings(awebird-type2-sram-mutant)
+
   add_executable(awebird-open-firmware tests/open-firmware.c)
   target_link_libraries(awebird-open-firmware PRIVATE awebird)
   add_dependencies(awebird-open-firmware diagnostic_cartridges)
@@ -367,6 +388,12 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
   # Rows after the first sixteen in tools/generate-instructions.py ORDER, in order.
   set(instructions_new_rows das aaa aas aam aad div idiv div-err bound push-sp pop-rm enter ins outs alu-imm wait fpo)
   set(AWB_METIS_FIRMWARE "" CACHE FILEPATH "Stock pinned Metis ASWAN 4 KiB firmware")
+  # Off by default. A close-out run turns it on so a missing input is an error
+  # instead of type2_sram being quietly not registered.
+  option(AWB_REQUIRE_SRAM_REGRESSION "Fail configuration unless type2_sram can be registered" OFF)
+  if(AWB_REQUIRE_SRAM_REGRESSION AND NOT AWB_METIS_FIRMWARE)
+    message(FATAL_ERROR "AWB_REQUIRE_SRAM_REGRESSION needs the pinned Metis ASWAN firmware")
+  endif()
   add_test(NAME instruction_rows COMMAND Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/instruction-rows.py"
     "${PROJECT_SOURCE_DIR}/tools/generate-instructions.py" "${PROJECT_SOURCE_DIR}/tests/instruction-stub.c"
     "${PROJECT_SOURCE_DIR}/tests/libretro-instructions.py" "${PROJECT_SOURCE_DIR}/README.md" ${instructions_new_rows})
@@ -419,6 +446,14 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
         "$<TARGET_FILE:awebird-sram-session>" "${AWB_METIS_FIRMWARE}" "${sram_cart}" "${sram_other}"
         "${PROJECT_SOURCE_DIR}/tools/sram-save.py")
     endif()
+    add_test(NAME type2_sram COMMAND awebird-type2-sram "${AWB_METIS_FIRMWARE}"
+      "${type2_cart}" "${landscape}" "${sram_cart}")
+    # The mutant must fail for the marker reason, not a load refusal.
+    add_test(NAME type2_sram_mask_rejected COMMAND "${CMAKE_COMMAND}"
+      "-DPATTERN=type2 marker offset 0x1006"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake"
+      -- $<TARGET_FILE:awebird-type2-sram-mutant> "${AWB_METIS_FIRMWARE}"
+      "${type2_cart}" "${landscape}" "${sram_cart}")
   endif()
 
   set(AWB_METIS_COLOR_FIRMWARE "" CACHE FILEPATH "Stock pinned Metis SPHINX 8 KiB firmware")

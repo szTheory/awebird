@@ -80,8 +80,10 @@ release both buffers. The loader uses the existing original-model cartridge
 rules. The installed libfuturo SDK header and diagnostic profile retain
 their existing interface.
 
-For a cart with 8 KiB SRAM, associate the save with the cartridge and
-configuration in the host. Use `lf_copy_media` to export exactly 8 KiB.
+For a cart with type-1 or type-2 SRAM, associate the save with the cartridge
+and configuration in the host. Use `lf_copy_media` to export the declared
+extent: 8 KiB for type-1, 32 KiB for type-2.
+
 On a fresh launch, load the same cartridge and firmware, then call
 `lf_import_media` with `AWB_LF_CARTRIDGE_SRAM` and the saved bytes before the
 first positive advance. The media identity describes the SRAM slot. The
@@ -113,12 +115,14 @@ same installed consumer. Run `ctest --test-dir build-native -R '^native_color_re
 Saving is opt-in. Create `AWB_LF_COLOR_SRAM_PROFILE` with `lf_create` and call
 the same typed loader with separate cartridge and 8 KiB SPHINX firmware spans.
 The configuration is `awebird-color-sram-cartridge` and video is
-`LF_VIDEO_RGB24`. The profile accepts battery-free and 8 KiB SRAM cartridges
-and refuses other save types. A battery-free cartridge exposes no persistent
-span. `AWB_LF_COLOR_PROFILE` stays battery-free.
+`LF_VIDEO_RGB24`. The profile accepts battery-free, 8 KiB type-1 and 32 KiB
+type-2 SRAM cartridges and refuses other save types. A battery-free cartridge
+exposes no persistent span. `AWB_LF_COLOR_PROFILE` stays battery-free.
 
-Use `lf_copy_media` to export the save, which is exactly 8192 bytes of
-`AWB_LF_CARTRIDGE_SRAM`. On a fresh launch, load the same cartridge and
+Use `lf_copy_media` to export the save, whose `extent_bytes` is the declared
+extent: 8192 bytes for type-1 or 32768 bytes for type-2, up to
+`AWB_SRAM_MAX_BYTES`. The media identity is `AWB_LF_CARTRIDGE_SRAM`. On a
+fresh launch, load the same cartridge and
 firmware, then call `lf_import_media` with those bytes before the first
 positive advance. The host owns the save file and should associate it with the
 cartridge, profile and configuration. AweBird ships no save-file format for

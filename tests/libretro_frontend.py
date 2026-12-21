@@ -138,13 +138,23 @@ class Frontend:
         game = Game(bytes(cart), c.cast(span, c.c_void_p), len(data), None)
         return self.lib.retro_load_game(c.byref(game))
 
-    def step(self, buttons=()):
+    def step_raw(self, buttons=()):
+        """Run one frame without asserting what the core delivered.
+
+        Returns (frame, sound, polled_delta, new_messages) so a tolerant
+        caller can classify a refusal, a short batch or a stop.
+        """
         self.frame = self.sound = None
         self.controls = set(buttons)
         before = self.polled
+        mark = len(self.messages)
         self.lib.retro_run()
-        assert self.frame is not None and self.sound is not None, self.messages
-        assert len(self.sound) == 1272 and self.polled == before + 1
+        return self.frame, self.sound, self.polled - before, tuple(self.messages[mark:])
+
+    def step(self, buttons=()):
+        frame, sound, polled, _new = self.step_raw(buttons)
+        assert frame is not None and sound is not None, self.messages
+        assert len(sound) == 1272 and polled == 1
 
     def expect_pixel(self, x, y, gray):
         width, height, pitch, raw = self.frame

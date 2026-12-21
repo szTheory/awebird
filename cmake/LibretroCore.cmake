@@ -37,6 +37,24 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:awebird_libretro>" "${landscape}" "${portrait}" "${sram_cart}" "${AWB_METIS_FIRMWARE}")
   add_test(NAME libretro_audio COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-audio.py"
     "$<TARGET_FILE:awebird_libretro>")
+
+  # Direct-boot fixtures for the public sweep self-test. ALL is load-bearing:
+  # CTest must see the fixtures without an explicit build step. These use
+  # generated content only and never the owner corpus.
+  set(sweep_fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/sweep-fixtures")
+  set(sweep_uniform "${sweep_fixture_dir}/sweep-uniform.ws")
+  set(sweep_landscape "${sweep_fixture_dir}/awebird-landscape.ws")
+  add_custom_command(OUTPUT "${sweep_uniform}" "${sweep_landscape}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${sweep_fixture_dir}"
+    COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/generate-sweep-uniform.py" "${sweep_uniform}"
+    COMMAND ${CMAKE_COMMAND} -E copy "${landscape}" "${sweep_landscape}"
+    DEPENDS tools/generate-sweep-uniform.py tools/wonderswan_rom.py "${landscape}" VERBATIM)
+  add_custom_target(sweep_fixtures ALL DEPENDS "${sweep_uniform}" "${sweep_landscape}")
+  add_test(NAME sweep_selftest COMMAND Python3::Interpreter -I -B
+    "${PROJECT_SOURCE_DIR}/tests/sweep-selftest.py"
+    --sweep "${PROJECT_SOURCE_DIR}/tools/sweep.py"
+    --core "$<TARGET_FILE:awebird_libretro>"
+    --fixtures "${sweep_fixture_dir}")
   if(AWB_METIS_FIRMWARE)
     set(menu_cart "${CMAKE_CURRENT_BINARY_DIR}/awebird-menu.ws")
     add_custom_command(OUTPUT "${menu_cart}"
@@ -55,6 +73,10 @@ if(BUILD_TESTING)
         "${AWB_METIS_FIRMWARE}" "${instructions_cart}"
         "${CMAKE_CURRENT_BINARY_DIR}/awebird-instructions-broken-${row}.ws" ${row})
     endforeach()
+    # Type-2 SRAM: a 32 KiB backing round trip, a clean reset and a refusal.
+    add_test(NAME libretro_type2 COMMAND Python3::Interpreter -B
+      "${PROJECT_SOURCE_DIR}/tests/libretro-type2.py"
+      "$<TARGET_FILE:awebird_libretro>" "${AWB_METIS_FIRMWARE}" "${type2_cart}")
   endif()
   if(AWB_CHIPS1_FIXTURE)
     if(NOT AWB_METIS_FIRMWARE)
@@ -81,6 +103,83 @@ if(BUILD_TESTING)
       AND AWB_CHIPS1_FIXTURE AND AWB_WONDERSNAKE_FIXTURE))
     message(FATAL_ERROR "AWB_REQUIRE_OPEN_REPLAY needs both Metis firmware images and "
       "the Chips1 and Wondersnake fixtures")
+  endif()
+  # Off by default. A local proof turns it on so a missing frontend is an error
+  # instead of a frontend_smoke test that is quietly not registered.
+  set(AWB_RETROARCH "" CACHE FILEPATH "Pinned RetroArch binary for the headless frontend smoke")
+  option(AWB_REQUIRE_FRONTEND_SMOKE "Fail configuration unless frontend_smoke can be registered" OFF)
+  if(AWB_REQUIRE_FRONTEND_SMOKE AND NOT EXISTS "${AWB_RETROARCH}")
+    message(FATAL_ERROR "AWB_REQUIRE_FRONTEND_SMOKE needs AWB_RETROARCH pointing at the pinned binary")
+  endif()
+  if(AWB_RETROARCH)
+    set(frontend_smoke_tool Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py")
+    set(frontend_smoke_inputs --retroarch "${AWB_RETROARCH}"
+      --core "$<TARGET_FILE:awebird_libretro>"
+      --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}")
+    # The harness removes any receipt left by an earlier run before it does
+    # anything else, so a stale pass cannot satisfy the dependent check.
+    add_test(NAME frontend_smoke COMMAND ${frontend_smoke_tool} ${frontend_smoke_inputs} --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
+    # A pass receipt must be complete: identity, geometry, PCM and the paired
+    # differential. The check reads the file the run wrote and never re-records.
+    # The fixture makes CTest run the writer even when only the reader is
+    # selected, so `ctest -R '^frontend_smoke_receipt$'` cannot read a stale file.
+    set_tests_properties(frontend_smoke PROPERTIES FIXTURES_SETUP frontend_smoke_artifact TIMEOUT 180)
+    add_test(NAME frontend_smoke_receipt COMMAND ${frontend_smoke_tool}
+      --check-receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend-smoke-receipt.json")
+    set_tests_properties(frontend_smoke_receipt PROPERTIES FIXTURES_REQUIRED frontend_smoke_artifact TIMEOUT 60)
+
+    # A planted mode passes only on exit status 1 plus its own token on stderr.
+    function(awb_frontend_smoke_rejects name pattern)
+      add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}" "-DPATTERN=${pattern}"
+        -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+        "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
+        ${frontend_smoke_inputs} --receipt "${CMAKE_CURRENT_BINARY_DIR}/${name}-receipt.json" ${ARGN})
+      set_tests_properties(${name} PROPERTIES TIMEOUT 120)
+    endfunction()
+    awb_frontend_smoke_rejects(frontend_smoke_no_input_rejected
+      "frontend-smoke: missing-input-cue" --perturb no-input)
+    awb_frontend_smoke_rejects(frontend_smoke_silent_audio_rejected
+      "frontend-smoke: silent-audio" --perturb silent-audio)
+    awb_frontend_smoke_rejects(frontend_smoke_uniform_video_rejected
+      "frontend-smoke: uniform-video" --perturb uniform-video)
+    awb_frontend_smoke_rejects(frontend_smoke_missing_capture_rejected
+      "frontend-smoke: missing-capture" --perturb missing-capture)
+
+    # The binary fail-closed modes run before any launch, so they do not use
+    # the shared helper's real --retroarch.
+    add_test(NAME frontend_smoke_missing_retroarch_rejected COMMAND "${CMAKE_COMMAND}"
+      "-DPATTERN=frontend-smoke: missing-retroarch"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+      "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
+      --retroarch "${CMAKE_CURRENT_BINARY_DIR}/absent-retroarch"
+      --core "$<TARGET_FILE:awebird_libretro>"
+      --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}"
+      --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend_smoke_missing_retroarch_rejected-receipt.json")
+    add_test(NAME frontend_smoke_missing_ffmpeg_rejected COMMAND "${CMAKE_COMMAND}"
+      "-DPATTERN=frontend-smoke: missing-ffmpeg"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+      "${CMAKE_COMMAND}" -E env "PATH=${CMAKE_CURRENT_BINARY_DIR}/absent-tools"
+      "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
+      --retroarch "${AWB_RETROARCH}"
+      --core "$<TARGET_FILE:awebird_libretro>"
+      --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}"
+      --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend_smoke_missing_ffmpeg_rejected-receipt.json")
+    # The stub ffmpeg is never executed: the harness stops at missing-ffprobe.
+    set(ffmpeg_only_tools "${CMAKE_CURRENT_BINARY_DIR}/smoke-ffmpeg-only-tools")
+    file(MAKE_DIRECTORY "${ffmpeg_only_tools}")
+    file(WRITE "${ffmpeg_only_tools}/ffmpeg" "#!/bin/sh\nexit 0\n")
+    file(CHMOD "${ffmpeg_only_tools}/ffmpeg" PERMISSIONS
+      OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+    add_test(NAME frontend_smoke_missing_ffprobe_rejected COMMAND "${CMAKE_COMMAND}"
+      "-DPATTERN=frontend-smoke: missing-ffprobe"
+      -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+      "${CMAKE_COMMAND}" -E env "PATH=${ffmpeg_only_tools}"
+      "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/libretro-smoke.py"
+      --retroarch "${AWB_RETROARCH}"
+      --core "$<TARGET_FILE:awebird_libretro>"
+      --landscape "${landscape}" --uniform "${sweep_uniform}" --speaker "${speaker_cart}"
+      --receipt "${CMAKE_CURRENT_BINARY_DIR}/frontend_smoke_missing_ffprobe_rejected-receipt.json")
+    set_tests_properties(frontend_smoke_missing_retroarch_rejected frontend_smoke_missing_ffmpeg_rejected frontend_smoke_missing_ffprobe_rejected PROPERTIES TIMEOUT 60)
   endif()
   if(AWB_METIS_FIRMWARE AND AWB_METIS_COLOR_FIRMWARE)
     set(replay_tool Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-replay.py")

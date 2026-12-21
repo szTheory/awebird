@@ -17,6 +17,7 @@
 #define AWB_FIRMWARE_BYTES 4096u
 #define AWB_COLOR_FIRMWARE_BYTES 8192u
 #define AWB_SRAM_BYTES 8192u
+#define AWB_SRAM_MAX_BYTES 32768u
 
 /* Each direction group has its own four physical positions, 1 through 4. */
 enum awb_button {
@@ -69,14 +70,17 @@ void awb_destroy(awb_machine *machine);
 awb_status awb_load_diagnostic(awb_machine *machine, const void *rom, size_t size);
 /* Start an original-model cartridge through supplied 4 KiB firmware. The
  * loader accepts standard Bandai 2001 power-of-two ROMs through 16 MiB, with
- * no save or 8 KiB SRAM. A successful load owns both byte spans. */
+ * no save, 8 KiB authored SRAM or 32 KiB type-2 SRAM. A successful load owns
+ * both byte spans. */
 awb_status awb_load_with_firmware(awb_machine *machine, const void *rom, size_t rom_size,
                                  const void *firmware, size_t firmware_size);
 /* Select the SPHINX model and boot a standard cartridge through 8 KiB firmware. */
 awb_status awb_load_color_with_firmware(awb_machine *machine, const void *rom, size_t rom_size,
                                        const void *firmware, size_t firmware_size);
-/* The cold-boot route accepts the authored battery-backed cartridge.
- * The host must validate the backing file identity before importing its bytes. */
+/* The cold-boot route accepts the authored battery-backed cartridge and the
+ * 32 KiB type-2 cartridge. The declared extent is 0, 8192 or 32768 bytes, at
+ * most AWB_SRAM_MAX_BYTES. The host must validate the backing file identity
+ * before importing its bytes. */
 size_t awb_sram_size(const awb_machine *machine);
 /* Counts guest writes that changed an SRAM byte since the last successful load. */
 uint64_t awb_sram_generation(const awb_machine *machine);
