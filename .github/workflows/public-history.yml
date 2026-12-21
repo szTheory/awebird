@@ -84,7 +84,7 @@ jobs:
             "b07969964d995b39ddc5716986b8809c2888be5e93d4745b597c353d670bdd4a"
       - name: Configure
         timeout-minutes: 5
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBRETRO=ON -DAWB_RETROARCH=/usr/games/retroarch -DAWB_REQUIRE_FRONTEND_SMOKE=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAWB_ENABLE_LIBRETRO=ON -DAWB_RETROARCH=/nonexistent/retroarch -DAWB_REQUIRE_FRONTEND_SMOKE=ON
       - name: Build the core and fixtures
         timeout-minutes: 15
         run: cmake --build build --target awebird_libretro diagnostic_cartridges sweep_fixtures speaker_cartridge --parallel 2
