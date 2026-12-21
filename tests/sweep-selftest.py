@@ -328,6 +328,10 @@ def case_taxonomy():
 
     expect("taxonomy unknown", sweep.classify_refusal(["something unexpected"]),
            ("harness-error", None))
+    expect("taxonomy extent token",
+           sweep.REFUSAL_TOKENS.get(
+               "cartridge SRAM extent does not match the declared save type"),
+           "save")
     expect("taxonomy harness exit",
            sweep.exit_status([sweep.Row("x", "harness-error", "none")]), 1)
     expect("taxonomy firmware exit",

@@ -48,7 +48,7 @@ jobs:
           cmake --build build-trace --parallel 2
           ctest --test-dir build-trace --output-on-failure --no-tests=error
 
-  # Runs the pinned headless frontend smoke on every pull request. The pinned
+  # Runs the pinned headless frontend smoke on pull requests and the other triggers of this workflow. The pinned
   # .deb files are verified by SHA-256 before install, and a missing frontend,
   # registration or capture must turn this job red, never skipped or green.
   frontend-smoke:
@@ -71,10 +71,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends ffmpeg curl ca-certificates
           mkdir -p "$RUNNER_TEMP/retroarch-debs"
-          curl -L --fail -o "$RUNNER_TEMP/retroarch-debs/retroarch.deb" \
+          curl --proto '=https' -L --fail -o "$RUNNER_TEMP/retroarch-debs/retroarch.deb" \
             "https://ppa.launchpadcontent.net/libretro/stable/ubuntu/pool/main/r/retroarch/retroarch_1.22.2+ppa1.1-1~ubuntu24.04.1_amd64.deb"
           echo "44bf0da82afb609d2f8631d3cabf3298ddccb060456987f31c4a9265d8d15774  $RUNNER_TEMP/retroarch-debs/retroarch.deb" | sha256sum -c -
-          curl -L --fail -o "$RUNNER_TEMP/retroarch-debs/libretro-core-info.deb" \
+          curl --proto '=https' -L --fail -o "$RUNNER_TEMP/retroarch-debs/libretro-core-info.deb" \
             "https://ppa.launchpadcontent.net/libretro/stable/ubuntu/pool/main/libr/libretro-core-info/libretro-core-info_1.22.2+ppa1.1-1~ubuntu24.04.1_all.deb"
           echo "d625f579cf29466fc7d117b58e16a24582262fc9e8bf478acd924f6d463928b3  $RUNNER_TEMP/retroarch-debs/libretro-core-info.deb" | sha256sum -c -
           sudo apt-get install --yes --no-install-recommends \
@@ -162,7 +162,6 @@ jobs:
           name: frontend-smoke-evidence
           path: |
             ${{ runner.temp }}/awebird-smoke/
-            ${{ runner.temp }}/awebird-smoke/frontend-smoke-ctest.log
             build/frontend-smoke-receipt.json
             build/frontend_smoke_*-receipt.json
             build-red-unset.log

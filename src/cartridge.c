@@ -17,7 +17,7 @@ static size_t save_extent(uint8_t save)
     switch (save) {
     case 0: return 0;
     case 1: return AWB_SRAM_BYTES; /* authored profile; documented divergence */
-    case 2: return 32768u;         /* WSdev $02 and beetle-wswan */
+    case 2: return AWB_SRAM_MAX_BYTES; /* WSdev $02 and beetle-wswan */
     default: return 0;             /* refused below */
     }
 }
