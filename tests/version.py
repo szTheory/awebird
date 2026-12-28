@@ -8,6 +8,7 @@ Tests read the version file and never name the current number, so a release pull
 request that moves the version still passes them.
 """
 import ctypes
+import json
 import re
 import shutil
 import sys
@@ -15,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 INFO = "libretro/awebird_libretro.info"
+MANIFEST = ".release-please-manifest.json"
 WEB_BUILD = "tools/build-web.sh"
 START = "# x-release-please-start-version"
 END = "# x-release-please-end"
@@ -76,6 +78,9 @@ def surface_problems(root):
         return ["version.txt is not three dot-separated numbers"]
     version = text.strip()
     problems = info_problems(root, version)
+    # release-please takes the last release from the manifest.
+    if json.loads((root / MANIFEST).read_text(encoding="utf-8")).get(".") != version:
+        problems.append(f"{MANIFEST} does not match version.txt ({version})")
     for path in sorted((root / "libretro").rglob("*")):
         if path.is_file() and OLD_VERSION in path.read_bytes():
             problems.append(f"{path.relative_to(root).as_posix()} holds the old development version")
@@ -96,7 +101,7 @@ def check_surfaces(root):
         return problems
     with tempfile.TemporaryDirectory() as directory:
         copy = Path(directory)
-        for name in ("version.txt", WEB_BUILD):
+        for name in ("version.txt", MANIFEST, WEB_BUILD):
             (copy / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / name, copy / name)
         shutil.copytree(root / "libretro", copy / "libretro")

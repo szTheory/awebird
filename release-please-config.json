@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.13.1/schemas/config.json",
+  "bootstrap-sha": "dcc6b03bb05856044a4cefb3e7a0a21d7de94de6",
+  "ignore-pull-request-overrides": true,
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "include-v-in-tag": true,
+      "extra-files": [{ "type": "generic", "path": "libretro/awebird_libretro.info" }]
+    }
+  }
+}
