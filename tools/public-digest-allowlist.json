@@ -6,5 +6,8 @@
   ],
   "cmake/LibretroCore.cmake": [
     "469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da"
+  ],
+  "tools/build-web.sh": [
+    "6bd7aef93408b10bf7b36642cb7c91119b302f720b9ec2d20439f73cf07fe894"
   ]
 }

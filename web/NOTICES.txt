@@ -1,0 +1,8 @@
+AweBird is licensed under Apache 2.0 (see LICENSE).
+
+The module also contains:
+
+- Metis IPL boot firmware for both console models, CC0 1.0 (Metis-CC0.txt),
+  https://github.com/asiekierka/metis-ipl
+- libfuturo's browser bridge, Apache 2.0, https://github.com/szTheory/libfuturo
+  (examples/browser-player; its palette notice is NOTICE-palette.md there).
