@@ -5,10 +5,18 @@ on:
     branches: [main]
     tags: ["*"]
   pull_request:
+    # "edited" rechecks a retitled pull request.
+    types: [opened, synchronize, reopened, edited]
   workflow_call:
 
 permissions:
   contents: read
+
+# A newer run for a pull request replaces the older one, so an old pass cannot
+# land after a new failure.
+concurrency:
+  group: public-checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   private-paths:
@@ -169,10 +177,34 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The title and body become the squash commit that decides the next version.
+  # Only the check step is limited to pull requests, so the job succeeds rather
+  # than skips on every other trigger. It reads the live text, not the event
+  # payload, so a re-run judges what a merge would use now.
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          title=$(gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json title --jq .title)
+          gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body |
+            tools/check-title.sh "$title"
+
   # The only check branch protection should name. Jobs can be added, renamed or
   # split above without touching repository settings.
   required:
-    needs: [private-paths, diagnostic, frontend-smoke]
+    needs: [private-paths, diagnostic, frontend-smoke, title]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -26,8 +26,30 @@ publishing the original content or log.
 
 ## CI and releases
 
-Pull requests run Linux only. Branch protection for `main` should require the
-single status check `required`.
+Pull requests run Linux only. `main` takes only squash-merged pull requests with
+the single status check `required` passing, with no bypass.
+
+A pull request's title and body become its commit on `main`, which decides the
+next version. The `title` job inside `required` checks both, and
+`tools/check-title.sh` states what it rejects. It reads the body too, because
+GitHub re-wraps it and any word can then start a line. Titles are Conventional
+Commits such as `fix(libretro): keep the save on reset`, and milestone and phase
+pull requests need one too. `revert` and `perf` cut a patch release, so pipeline
+reverts use `ci` or `docs`. Breaking-change titles are allowed.
+
+Merge with `gh pr merge NUMBER --squash` and never edit the subject or message.
+The repository settings are applied with `tools/apply-repo-settings.sh merge`
+and `tools/apply-repo-settings.sh ruleset` (the rules are in
+`.github/rulesets/main.json`), and checked with
+`tools/apply-repo-settings.sh --check`.
+
+Break-glass: there is no bypass. If a rule blocks a legitimate change, for
+example because CI itself is broken and `required` cannot pass, the owner, and
+never an agent on its own, approves a temporary ruleset change and makes it in
+the repository settings. Then land the fix, through a squash-merged pull request
+where possible, restore the committed rules with
+`tools/apply-repo-settings.sh ruleset`, confirm with
+`tools/apply-repo-settings.sh --check`, and record what was changed and why.
 
 The Platform checks workflow covers macOS, and Windows for the machine and its
 tests (the libretro core needs a POSIX host). It runs nightly when `main` has

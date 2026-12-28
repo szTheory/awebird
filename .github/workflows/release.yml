@@ -16,6 +16,11 @@ permissions:
 jobs:
   linux:
     uses: ./.github/workflows/public-history.yml
+    # The called title job reads pull requests. A called workflow gets no more
+    # than its caller grants, and does not start if it asks for more.
+    permissions:
+      contents: read
+      pull-requests: read
 
   platforms:
     uses: ./.github/workflows/platforms.yml

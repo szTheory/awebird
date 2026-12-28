@@ -281,9 +281,10 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
 ]==] "${PROJECT_SOURCE_DIR}/tests/fixtures/v20")
 
   # The V20 difference ledger names real vectors and the v30mz fixtures stay licensed.
-  # The guards need sh and a Git checkout.
+  # The guards need sh and a Git checkout; the title check needs sh.
   if(UNIX)
     add_test(NAME public_guards COMMAND Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/public-guards.py")
+    add_test(NAME title_check COMMAND Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/title-check.py")
   endif()
   add_test(NAME v30mz_ledger COMMAND Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/v30mz-ledger.py"
     "${PROJECT_SOURCE_DIR}/tests/fixtures/v30mz/README.md"
