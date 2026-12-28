@@ -38,6 +38,16 @@ if(BUILD_TESTING)
   add_test(NAME libretro_audio COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-audio.py"
     "$<TARGET_FILE:awebird_libretro>")
 
+  # The core reports the committed version, and the probe rejects any other.
+  add_test(NAME libretro_version COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/version.py"
+    core "$<TARGET_FILE:awebird_libretro>" "${PROJECT_SOURCE_DIR}/version.txt")
+  set(other_version "${CMAKE_CURRENT_BINARY_DIR}/version-other.txt")
+  file(WRITE "${other_version}" "0.0.0\n")
+  add_test(NAME libretro_version_rejects_other COMMAND "${CMAKE_COMMAND}"
+    "-DPATTERN=library_version" -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+    "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/version.py"
+    core "$<TARGET_FILE:awebird_libretro>" "${other_version}")
+
   # Direct-boot fixtures for the public sweep self-test. ALL is load-bearing:
   # CTest must see the fixtures without an explicit build step. These use
   # generated content only and never the owner corpus.
