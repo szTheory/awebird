@@ -284,6 +284,8 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
      "exclusions.txt and inputs.sha256 name different files")
 ]==] "${PROJECT_SOURCE_DIR}/tests/fixtures/v20")
 
+  add_test(NAME version_surfaces COMMAND Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/version.py"
+    surfaces "${PROJECT_SOURCE_DIR}")
   # The V20 difference ledger names real vectors and the v30mz fixtures stay licensed.
   # The guards need sh and a Git checkout; the title check needs sh.
   if(UNIX)
