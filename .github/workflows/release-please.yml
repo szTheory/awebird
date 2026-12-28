@@ -1,0 +1,37 @@
+name: Release please
+
+# Keeps a release pull request open with the next version and changelog. It
+# uses the release App's key, so it never runs on a pull request, where a
+# branch's own code could read the key.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+
+jobs:
+  release-please:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A pull request opened with the workflow token starts no checks.
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AWEBIRD_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AWEBIRD_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.app.outputs.token }}
+          # Keeps a merged release pull request from creating a tag or a
+          # release. Removed once a merge can publish what it tags.
+          skip-github-release: true
