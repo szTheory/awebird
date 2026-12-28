@@ -42,8 +42,7 @@ for name, variable, path in zip(("metis_aswan", "metis_sphinx"),
 pathlib.Path(header).write_text("\n".join(lines) + "\n")
 PY
 
-version=$(git -C "$root" describe --tags --match 'v*' --dirty)
-version=${version#v}
+version=$(cat "$root/version.txt")
 docker run --rm -i --platform linux/amd64 -v "$root:/src:ro" -v "$out:/out" \
   -e VERSION="$version" "$emsdk" bash -se <<'BUILD'
 emcc -O3 -std=c17 -Wall -Wextra -Werror -DLF_WEB_BUILD=1 \

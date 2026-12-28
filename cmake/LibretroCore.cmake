@@ -25,7 +25,8 @@ function(awb_libretro_core target machine)
   set_target_properties(${machine} PROPERTIES POSITION_INDEPENDENT_CODE ON)
   add_library(${target} SHARED libretro/core.c libretro/backing.c libretro/sha256.c)
   set_target_properties(${target} PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
-  target_compile_definitions(${target} PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
+  target_compile_definitions(${target} PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE
+    "AWB_VERSION=\"${PROJECT_VERSION}\"")
   target_include_directories(${target} PRIVATE "${libretro_include}")
   target_link_libraries(${target} PRIVATE ${machine})
   awb_warnings(${target})
@@ -37,6 +38,16 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:awebird_libretro>" "${landscape}" "${portrait}" "${sram_cart}" "${AWB_METIS_FIRMWARE}")
   add_test(NAME libretro_audio COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/libretro-audio.py"
     "$<TARGET_FILE:awebird_libretro>")
+
+  # The core reports the committed version, and the probe rejects any other.
+  add_test(NAME libretro_version COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/version.py"
+    core "$<TARGET_FILE:awebird_libretro>" "${PROJECT_SOURCE_DIR}/version.txt")
+  set(other_version "${CMAKE_CURRENT_BINARY_DIR}/version-other.txt")
+  file(WRITE "${other_version}" "0.0.0\n")
+  add_test(NAME libretro_version_rejects_other COMMAND "${CMAKE_COMMAND}"
+    "-DPATTERN=library_version" -P "${PROJECT_SOURCE_DIR}/tests/expect-failure.cmake" --
+    "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/version.py"
+    core "$<TARGET_FILE:awebird_libretro>" "${other_version}")
 
   # Direct-boot fixtures for the public sweep self-test. ALL is load-bearing:
   # CTest must see the fixtures without an explicit build step. These use

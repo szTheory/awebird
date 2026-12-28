@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(AweBird LANGUAGES C)
+# version.txt is the one version source; release-please edits it. Listing it as
+# a configure dependency makes an edit reach the next incremental build.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" AWB_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
+project(AweBird VERSION "${AWB_VERSION}" LANGUAGES C)
 
 include(CTest)
 set(CMAKE_C_STANDARD 17)
@@ -280,6 +284,8 @@ need(inputs and len(files) == len(set(files)) and set(files) == inputs,
      "exclusions.txt and inputs.sha256 name different files")
 ]==] "${PROJECT_SOURCE_DIR}/tests/fixtures/v20")
 
+  add_test(NAME version_surfaces COMMAND Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/version.py"
+    surfaces "${PROJECT_SOURCE_DIR}")
   # The V20 difference ledger names real vectors and the v30mz fixtures stay licensed.
   # The guards need sh and a Git checkout; the title check needs sh.
   if(UNIX)

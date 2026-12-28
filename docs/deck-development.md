@@ -14,7 +14,7 @@ firmware remain unqualified.
    Directory → Cores**. Copy `awebird_libretro.info` to **Core Info**.
 3. Copy the included open `awebird-aswan.bin` to **System/BIOS** and
    ensure **Save Files** is a writable directory.
-4. Load **Bandai - WonderSwan (AweBird Development)** and open one of the
+4. Load **Bandai - WonderSwan (AweBird)** and open one of the
    included `.ws` paths through **Load Content**. For a command-line
    launch with native RetroArch:
 
@@ -36,7 +36,7 @@ RetroArch installation and core search path.
 ```xml
 <system>
   <name>awebird</name>
-  <fullname>AweBird Development</fullname>
+  <fullname>AweBird</fullname>
   <path>%ROMPATH%/wonderswan-awebird</path>
   <extension>.ws .WS</extension>
   <command label="AweBird">%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/awebird_libretro.so %ROM%</command>

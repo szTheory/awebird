@@ -161,7 +161,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
 void retro_get_system_info(struct retro_system_info *info)
 {
     *info = (struct retro_system_info){
-        .library_name = "AweBird", .library_version = "0.1.0-dev", .valid_extensions = "ws|wsc",
+        .library_name = "AweBird", .library_version = AWB_VERSION, .valid_extensions = "ws|wsc",
         .need_fullpath = false, .block_extract = false,
     };
 }

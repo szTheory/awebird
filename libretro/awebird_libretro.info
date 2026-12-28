@@ -1,4 +1,7 @@
-display_name = "Bandai - WonderSwan (AweBird Development)"
+display_name = "Bandai - WonderSwan (AweBird)"
+# x-release-please-start-version
+display_version = "1.13.0"
+# x-release-please-end
 corename = "AweBird"
 systemname = "WonderSwan"
 systemid = "wonderswan"
