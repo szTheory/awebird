@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(AweBird LANGUAGES C)
+# version.txt is the one version source; release-please edits it. Listing it as
+# a configure dependency makes an edit reach the next incremental build.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" AWB_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
+project(AweBird VERSION "${AWB_VERSION}" LANGUAGES C)
 
 include(CTest)
 set(CMAKE_C_STANDARD 17)
