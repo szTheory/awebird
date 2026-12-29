@@ -4,11 +4,13 @@
   release.py package BUILD_DIR LEG_DIR   zip one built core and record how it was built
   release.py assemble LEGS_DIR DIST_DIR  join both platforms into the four public files
   release.py check DIR                   check a release set without the network
-  release.py open                        create this run's tag and draft release
+  release.py open                        on a branch, create this run's tag and draft;
+                                         on a tag, find release-please's draft
   release.py upload DIST_DIR             put the four files on the draft
   release.py publish-prerelease          make the draft public, never Latest
   release.py verify DIST_DIR             download the public files, compare and attest
                                          them, and load this host's core
+  release.py promote                     on a tag, make its verified release Latest
   release.py cleanup                     remove this run's rehearsal releases and tags
 
 Exit status 0 on success, 1 with "release: REASON" lines on standard error, 2 on
@@ -36,6 +38,7 @@ PLATFORMS = {"linux-x86_64": "awebird_libretro.so", "macos-arm64": "awebird_libr
 INFO = "awebird_libretro.info"
 RECEIPT = "release-receipt.json"
 SUMS = "SHA256SUMS"
+MANIFEST = ".release-please-manifest.json"
 REHEARSAL = "rehearsal-"
 SCOPE = ("A release is promoted only after these files were downloaded back and each core "
          "loaded with generated cartridges. This does not cover owner hardware, game "
@@ -434,6 +437,18 @@ def tag_commit(tag):
     return target["sha"]
 
 
+def require_tag_commit(tag):
+    commit, named = env("GITHUB_SHA"), tag_commit(tag)
+    if named != commit:
+        raise Refusal(f"tag {tag} names {named}, not {commit}")
+
+
+def require_asset_set(tag, assets):
+    names = sorted(asset["name"] for asset in assets)
+    if names != sorted(asset_names()):
+        raise Refusal(f"the release for {tag} holds {', '.join(names) or 'nothing'}, not the four assets")
+
+
 def find_draft(tag):
     """The one draft for TAG, if it and the tag both name this run's commit."""
     commit = env("GITHUB_SHA")
@@ -443,22 +458,52 @@ def find_draft(tag):
         found = [release for release in releases() if release["tag_name"] == tag]
         if found:
             break
+    # A published release is never changed, and its tag never moves.
+    if not all(release["draft"] for release in found):
+        raise Refusal(f"the release for {tag} is already published; only the verify and promote jobs "
+                      "of the run that published it can be re-run, otherwise release the next patch version")
     if len(found) != 1:
         raise Refusal(f"expected exactly one release for {tag}, found {len(found)}")
     release = found[0]
-    if not release["draft"]:
-        raise Refusal(f"the release for {tag} is not a draft")
     if release["target_commitish"] != commit:
         raise Refusal(f"the draft for {tag} targets {release['target_commitish']}, not {commit}")
-    named = tag_commit(tag)
-    if named != commit:
-        raise Refusal(f"tag {tag} names {named}, not {commit}")
+    require_tag_commit(tag)
     return release
 
 
+def version_tag():
+    """This run's tag, which has to be a plain release tag."""
+    tag = env("GITHUB_REF_NAME")
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise Refusal(f"{tag} is not a vX.Y.Z release tag")
+    return tag
+
+
+def open_tag():
+    """Publishing: release-please made the tag and its draft, so nothing is created."""
+    tag = version_tag()
+    manifest = json.loads((ROOT / MANIFEST).read_text(encoding="utf-8"))
+    for source, found in (("version.txt", version()), (MANIFEST, manifest.get("."))):
+        if tag != f"v{found}":
+            raise Refusal(f"{source} holds {found}, not the version of {tag}")
+    before = latest()
+    find_draft(tag)
+    output("tag", tag)
+    output("latest_before", before)
+    print(f"found the draft for {tag}; Latest is {before}")
+
+
 def open_release():
-    if os.environ.get("GITHUB_REF_TYPE") != "branch":
-        raise Refusal("only a branch rehearsal can open a release; publishing a tag is not available yet")
+    kind = os.environ.get("GITHUB_REF_TYPE")
+    if kind == "tag":
+        open_tag()
+    elif kind == "branch":
+        open_rehearsal()
+    else:
+        raise Refusal("GITHUB_REF_TYPE is neither branch nor tag")
+
+
+def open_rehearsal():
     repo, commit, tag = env("GITHUB_REPOSITORY"), env("GITHUB_SHA"), release_tag()
     before = latest()
     # Written first, so cleanup can still compare Latest after a failure below.
@@ -564,9 +609,7 @@ def verify(dist):
     platform = HOSTS.get(sys.platform)
     if not platform:
         raise Refusal(f"no released core runs on {sys.platform}")
-    names = sorted(asset["name"] for asset in gh("GET", f"repos/{repo}/releases/tags/{tag}")["assets"])
-    if names != sorted(asset_names()):
-        raise Refusal(f"the release for {tag} holds {', '.join(names) or 'nothing'}, not the four assets")
+    require_asset_set(tag, gh("GET", f"repos/{repo}/releases/tags/{tag}")["assets"])
     with tempfile.TemporaryDirectory() as directory:
         for name in asset_names():
             data = fetch(f"{server}/{repo}/releases/download/{tag}/{name}")
@@ -580,6 +623,40 @@ def verify(dist):
     if after != before:
         raise Refusal(f"Latest moved from {before} to {after}")
     print(f"verified the public downloads of {tag}; Latest is still {after}")
+
+
+def version_key(tag):
+    """A version tag as numbers. The old two-part vX.Y reads as vX.Y.0."""
+    found = re.fullmatch(r"v([0-9]+)\.([0-9]+)(?:\.([0-9]+))?", tag)
+    if not found:
+        raise Refusal(f"Latest is {tag}, which is not a version tag")
+    return tuple(int(part or 0) for part in found.groups())
+
+
+def promote():
+    """Make a verified release stable and Latest. Latest only moves forward."""
+    if os.environ.get("GITHUB_REF_TYPE") != "tag":
+        raise Refusal("promote runs on a release tag only")
+    repo, tag = env("GITHUB_REPOSITORY"), version_tag()
+    found = [release for release in releases() if release["tag_name"] == tag]
+    if len(found) != 1:
+        raise Refusal(f"expected exactly one release for {tag}, found {len(found)}")
+    release = found[0]
+    if release["draft"]:
+        raise Refusal(f"the release for {tag} is still a draft")
+    require_asset_set(tag, release["assets"])
+    require_tag_commit(tag)
+    before = latest()
+    if version_key(before) > version_key(tag):
+        raise Refusal(f"Latest is {before}, newer than {tag}; it only moves forward")
+    if before == tag and not release["prerelease"]:
+        print(f"{tag} is already stable and Latest")
+        return
+    gh("PATCH", f"repos/{repo}/releases/{release['id']}", {"prerelease": False, "make_latest": "true"})
+    after = latest()
+    if after != tag:
+        raise Refusal(f"Latest is {after} after promoting {tag}")
+    print(f"promoted {tag}; Latest was {before}")
 
 
 def cleanup():
@@ -631,6 +708,7 @@ COMMANDS = {
     "upload": (upload, 1),
     "publish-prerelease": (publish_prerelease, 0),
     "verify": (verify, 1),
+    "promote": (promote, 0),
     "cleanup": (cleanup, 0),
 }
 

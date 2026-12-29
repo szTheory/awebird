@@ -7,7 +7,10 @@
 #             never Latest, downloads it back, checks its attestations and loads
 #             each core, then removes it and its tag. The attestations stay in a
 #             public log.
-#   a tag     Refused before anything is written: publishing is not wired yet.
+#   a tag     Publishes the draft release-please made for vX.Y.Z on this commit:
+#             a prerelease first, the same checks, then Latest. A published
+#             release is never replaced and its tag never moves. A run that
+#             cannot be re-run is fixed by releasing the next patch version.
 name: Release
 
 on:
@@ -143,6 +146,23 @@ jobs:
           RELEASE_TAG: ${{ needs.publish.outputs.tag }}
           LATEST_BEFORE: ${{ needs.publish.outputs.latest_before }}
         run: python3 -B tools/release.py verify dist
+
+  # A tag run only. With no status function in its condition, a failed or
+  # skipped publish or verify skips it, and the release stays a prerelease.
+  promote:
+    needs: [publish, verify]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/release.py promote
 
   cleanup:
     needs: [publish, verify]

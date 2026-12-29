@@ -449,6 +449,14 @@ class GitHub:
             return {"object": self.tags[path.removeprefix("git/ref/tags/")]}
         if method == "GET" and path.startswith("git/tags/"):
             return {"object": self.objects[path.removeprefix("git/tags/")]}
+        if (method, path) == ("POST", "git/refs"):
+            self.tags[fields["ref"].removeprefix("refs/tags/")] = commit(fields["sha"])
+            return None
+        if (method, path) == ("POST", "releases"):
+            key = max(self.releases, default=0) + 1
+            kept = ("tag_name", "target_commitish", "draft", "prerelease")
+            self.releases[key] = {**{name: fields[name] for name in kept}, "assets": []}
+            return {"id": key}
         if method == "PATCH" and path.startswith("releases/"):
             found = self.releases[int(path.removeprefix("releases/"))]
             found.update({key: value for key, value in fields.items() if key != "make_latest"})
@@ -477,6 +485,18 @@ class Rehearsal(Case):
 
     def left(self, github):
         return [found["tag_name"] for found in github.releases.values()], list(github.tags)
+
+    def test_a_branch_run_opens_a_draft_prerelease_on_its_own_commit(self):
+        github = self.github()
+        output = self.root / "output"
+        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}):
+            self.assertEqual(run("open"), (0, []))
+        self.assertEqual(output.read_text(), "tag=rehearsal-1234-1\nlatest_before=v1.13\n")
+        self.assertEqual(github.tags["rehearsal-1234-1"], commit("a" * 40))
+        self.assertEqual([(path, fields.get("make_latest")) for _, path, fields in github.writes],
+                         [("git/refs", None), ("releases", "false")])
+        self.assertEqual(github.releases[2], {"tag_name": "rehearsal-1234-1", "target_commitish": "a" * 40,
+                                              "draft": True, "prerelease": True, "assets": []})
 
     def test_cleanup_removes_only_this_run(self):
         github = self.github("rehearsal-1234-1", "rehearsal-12345-1",
