@@ -3,16 +3,24 @@
 
   release-tool.py check CORE
 
-CORE is the built libretro core. Everything else is generated here, and no test
-talks to GitHub: a stand-in in memory replaces it.
+CORE is the built libretro core, used only to prove that a packaged core loads.
+The release sets the content rules judge hold synthetic cores built here, so the
+result does not depend on the host's deployment target or glibc. No test talks
+to GitHub: a stand-in in memory replaces it.
 """
 import contextlib
+import hashlib
 import importlib.util
 import io
+import json
 import os
+import shutil
+import struct
+import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -67,30 +75,225 @@ class Case(unittest.TestCase):
         self.addCleanup(environment.stop)
 
 
+LINUX_CORE = "awebird_libretro.so"
+MACOS_CORE = "awebird_libretro.dylib"
+INFO = "awebird_libretro.info"
+RECEIPT = "release-receipt.json"
+SUMS = "SHA256SUMS"
+CORE_LIMIT = 229376
+VERSION = (ROOT / "version.txt").read_text(encoding="utf-8").strip()
+
+
+def elf(glibc=("2.2.5", "2.33"), machine=62, size=4096):
+    """A 64-bit little-endian ELF header and the version names a loader needs."""
+    header = (b"\x7fELF\x02\x01\x01".ljust(16, b"\0") + struct.pack("<HHI", 3, machine, 1)).ljust(64, b"\0")
+    names = b"".join(b"\0GLIBC_" + version.encode() for version in glibc) + b"\0"
+    return (header + names).ljust(size, b"\0")
+
+
+def macho(minos=(11, 0), size=4096):
+    """A 64-bit arm64 Mach-O header with one LC_BUILD_VERSION command."""
+    command = b""
+    if minos:
+        version = minos[0] << 16 | minos[1] << 8
+        command = struct.pack("<6I", 0x32, 24, 1, version, version, 0)
+    header = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 6, 1 if command else 0, len(command), 0, 0)
+    return (header + command).ljust(size, b"\0")
+
+
+def firmware(size):
+    """Stands in for a firmware image; the tests hand the scanner its digest."""
+    return bytes((index * 7 + 3) % 251 for index in range(size))
+
+
+def pinned(name, size):
+    return (name, size, hashlib.sha256(firmware(size)).hexdigest())
+
+
+IMAGES = [pinned("Metis ASWAN", 4096), pinned("Metis SPHINX", 8192)]
+
+
+def put(data, offset, piece):
+    return data[:offset] + piece + data[offset + len(piece):]
+
+
+def members(path):
+    with zipfile.ZipFile(path) as archive:
+        return [(entry.filename, archive.read(entry)) for entry in archive.infolist()]
+
+
+def rewrite(path, entries):
+    with warnings.catch_warnings(), zipfile.ZipFile(path, "w") as archive:
+        warnings.simplefilter("ignore")  # one row writes a name twice on purpose
+        for name, data in entries:
+            archive.writestr(zipfile.ZipInfo(name), data)
+
+
+def checksum(dist):
+    lines = (f"{hashlib.sha256((dist / name).read_bytes()).hexdigest()}  {name}\n"
+             for name in (LINUX, MACOS, RECEIPT))
+    (dist / SUMS).write_text("".join(lines))
+
+
+def edit_receipt(dist, change):
+    receipt = json.loads((dist / RECEIPT).read_text())
+    change(receipt)
+    (dist / RECEIPT).write_text(json.dumps(receipt))
+    checksum(dist)
+
+
+def reseal(dist):
+    """Make the receipt and checksums agree with the zips again."""
+    def change(receipt):
+        for core in receipt["cores"]:
+            path = dist / core["zip"]
+            data = path.read_bytes()
+            receipt["assets"][core["zip"]] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            core["members"] = {name: hashlib.sha256(body).hexdigest() for name, body in members(path)}
+    edit_receipt(dist, change)
+
+
+def replace(name, member, data):
+    """Plant: give one zip member other bytes, or drop it when data is None."""
+    def plant(dist):
+        entries = [(key, data if key == member else body) for key, body in members(dist / name)]
+        rewrite(dist / name, [entry for entry in entries if entry[1] is not None])
+        reseal(dist)
+    return plant
+
+
+def append(name, member, data):
+    def plant(dist):
+        rewrite(dist / name, members(dist / name) + [(member, data)])
+        reseal(dist)
+    return plant
+
+
+def linux(data):
+    return replace(LINUX, LINUX_CORE, data)
+
+
+def macos(data):
+    return replace(MACOS, MACOS_CORE, data)
+
+
+def with_line(text):
+    def plant(dist):
+        (dist / SUMS).write_text(text((dist / SUMS).read_text()))
+    return plant
+
+
+def tree_file(name):
+    return (ROOT / name).read_bytes()
+
+
+HOSTED = "/".join(["", "home", "runner", "work", "core.c"]).encode()
+PERSONAL = "/".join(["", "Users", "someone", "awebird", "core.c"]).encode()
+
+# Each row plants one fault in a passing set and names every reason it must give.
+# An empty list is a row that must pass.
+CHECKSUM_ROWS = {
+    "a line missing": (with_line(lambda text: "".join(text.splitlines(True)[:-1])),
+                       ["SHA256SUMS does not list exactly the other three assets"]),
+    "a line added": (with_line(lambda text: text + "0" * 64 + "  notes.txt\n"),
+                     ["SHA256SUMS does not list exactly the other three assets"]),
+}
+MEMBER_ROWS = {
+    "an extra firmware image": (append(LINUX, "awebird-aswan.bin", firmware(4096)),
+                                [f"{LINUX}: unexpected member awebird-aswan.bin"]),
+    "an extra cartridge": (append(MACOS, "cart.ws", bytes(512)), [f"{MACOS}: unexpected member cart.ws"]),
+    "a directory entry": (append(LINUX, "extra/", b""), [f"{LINUX}: unexpected directory extra/"]),
+    "a duplicate member": (append(MACOS, "LICENSE", tree_file("LICENSE")), [f"{MACOS}: duplicate member LICENSE"]),
+    "a missing member": (replace(LINUX, "LICENSE", None), [f"{LINUX}: missing member LICENSE"]),
+}
+TREE_ROWS = {
+    "a changed info file": (replace(MACOS, INFO, tree_file("libretro/" + INFO) + b"# added\n"),
+                            [f"{MACOS}: {INFO} differs from the source tree"]),
+    "a changed license": (replace(LINUX, "LICENSE", b"changed\n"), [f"{LINUX}: LICENSE differs from the source tree"]),
+}
+PLATFORM_ROWS = {
+    "an ELF core in the macOS zip": (macos(elf()), [f"{MACOS}: {MACOS_CORE} is not an arm64 Mach-O core"]),
+    "an ELF core for another processor": (linux(elf(machine=183)), [f"{LINUX}: {LINUX_CORE} is not an x86-64 ELF core"]),
+    "a truncated ELF header": (linux(elf()[:32]), [f"{LINUX}: {LINUX_CORE} is not an x86-64 ELF core"]),
+    "a truncated Mach-O header": (macos(macho()[:16]), [f"{MACOS}: {MACOS_CORE} is not an arm64 Mach-O core"]),
+}
+FLOOR_ROWS = {
+    "glibc 2.33": (linux(elf(glibc=("2.33",))), []),
+    "glibc 2.34": (linux(elf(glibc=("2.2.5", "2.34"))), [f"{LINUX}: {LINUX_CORE} needs glibc 2.34, above 2.33"]),
+    "no glibc version": (linux(elf(glibc=())), [f"{LINUX}: {LINUX_CORE} names no glibc version"]),
+    "macOS 11.0": (macos(macho(minos=(11, 0))), []),
+    "macOS 26.0": (macos(macho(minos=(26, 0))), [f"{MACOS}: {MACOS_CORE} declares minimum macOS 26.0, not 11.0"]),
+    "macOS 10.15": (macos(macho(minos=(10, 15))), [f"{MACOS}: {MACOS_CORE} declares minimum macOS 10.15, not 11.0"]),
+    "no macOS minimum": (macos(macho(minos=None)), [f"{MACOS}: {MACOS_CORE} declares no minimum macOS"]),
+}
+SIZE_ROWS = {
+    "exactly 224 KiB": (linux(elf(size=CORE_LIMIT)), []),
+    "one byte more": (linux(elf(size=CORE_LIMIT + 1)),
+                      [f"{LINUX}: {LINUX_CORE} is {CORE_LIMIT + 1} bytes, above {CORE_LIMIT}"]),
+}
+FIRMWARE_ROWS = {
+    "a 4 KiB image at an odd offset": (linux(put(elf(size=16384), 1001, firmware(4096))),
+                                       [f"{LINUX}: {LINUX_CORE} holds the Metis ASWAN firmware image"]),
+    "an 8 KiB image at an odd offset": (macos(put(macho(size=16384), 333, firmware(8192))),
+                                        [f"{MACOS}: {MACOS_CORE} holds the Metis SPHINX firmware image"]),
+}
+HOME_ROWS = {
+    "a personal home path": (linux(put(elf(), 2001, PERSONAL)), [f"{LINUX}: {LINUX_CORE} holds a personal home path"]),
+    "the hosted runner home": (linux(put(elf(), 2001, HOSTED)), []),
+}
+RECEIPT_ROWS = {
+    "a zip digest": (lambda dist: edit_receipt(dist, lambda r: r["assets"][LINUX].update(sha256="0" * 64)),
+                     [f"{RECEIPT}: the size or digest of {LINUX} does not match"]),
+    "a zip size": (lambda dist: edit_receipt(dist, lambda r: r["assets"][MACOS].update(size=1)),
+                   [f"{RECEIPT}: the size or digest of {MACOS} does not match"]),
+    "a member digest": (lambda dist: edit_receipt(dist, lambda r: r["cores"][0]["members"].update(LICENSE="0" * 64)),
+                        [f"{RECEIPT}: the member digests of {LINUX} do not match"]),
+    "another version": (lambda dist: edit_receipt(dist, lambda r: r.update(version="0.0.0")),
+                        [f"{RECEIPT}: the version is not {VERSION}"]),
+}
+
+
 class ReleaseSet(Case):
     def setUp(self):
         super().setUp()
-        other = next(name for name in release.PLATFORMS.values() if name != CORE.name)
-        build_leg(self.root / "legs" / "built", CORE.name, CORE.read_bytes())
-        build_leg(self.root / "legs" / "synthetic", other, b"synthetic core\n" * 64)
+        build_leg(self.root / "legs" / "linux", LINUX_CORE, elf())
+        build_leg(self.root / "legs" / "macos", MACOS_CORE, macho())
+        self.pristine = self.root / "pristine"
+        self.assertEqual(run("assemble", self.root / "legs", self.pristine), (0, []))
         self.dist = self.root / "dist"
-        self.assertEqual(run("assemble", self.root / "legs", self.dist), (0, []))
+        self.reset()
+
+    def reset(self):
+        shutil.rmtree(self.dist, ignore_errors=True)
+        shutil.copytree(self.pristine, self.dist)
+
+    def reasons(self, tree=ROOT):
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                release.check(self.dist, tree, IMAGES)
+        except release.Refusal as refusal:
+            return list(refusal.reasons)
+        return []
+
+    def observed(self, plant):
+        self.reset()
+        plant(self.dist)
+        return self.reasons()
+
+    def rows(self, table):
+        for name, (plant, expected) in table.items():
+            with self.subTest(name):
+                self.assertEqual(self.observed(plant), expected)
 
     def refused(self, *reasons):
         self.assertEqual(run("check", self.dist), (1, [f"release: {reason}" for reason in reasons]))
 
-    def test_the_built_set_passes(self):
+    def test_the_synthetic_set_passes(self):
+        # The command line reads the pins from CMakeLists.txt.
         self.assertEqual(run("check", self.dist), (0, []))
-        self.assertEqual(sorted(path.name for path in self.dist.iterdir()),
-                         ["SHA256SUMS", LINUX, MACOS, "release-receipt.json"])
-        for name, core in ((LINUX, "awebird_libretro.so"), (MACOS, "awebird_libretro.dylib")):
-            with zipfile.ZipFile(self.dist / name) as archive:
-                self.assertEqual(archive.namelist(), [core, "awebird_libretro.info", "LICENSE"])
-
-    def test_the_same_inputs_give_the_same_bytes(self):
-        legs = [build_leg(self.root / name, CORE.name, CORE.read_bytes()) for name in ("one", "two")]
-        zips = [next(leg.glob("*.zip")).read_bytes() for leg in legs]
-        self.assertEqual(zips[0], zips[1])
+        self.assertEqual(sorted(path.name for path in self.dist.iterdir()), [SUMS, LINUX, MACOS, RECEIPT])
+        for name, core in ((LINUX, LINUX_CORE), (MACOS, MACOS_CORE)):
+            self.assertEqual([entry for entry, _ in members(self.dist / name)], [core, INFO, "LICENSE"])
 
     def test_a_flipped_byte_is_refused(self):
         data = bytearray((self.dist / LINUX).read_bytes())
@@ -99,8 +302,8 @@ class ReleaseSet(Case):
         self.refused(f"checksum mismatch for {LINUX}")
 
     def test_a_missing_asset_is_refused(self):
-        (self.dist / "release-receipt.json").unlink()
-        self.refused("missing asset release-receipt.json")
+        (self.dist / RECEIPT).unlink()
+        self.refused(f"missing asset {RECEIPT}")
 
     def test_an_added_asset_is_refused(self):
         (self.dist / "notes.txt").write_text("notes\n")
@@ -109,6 +312,99 @@ class ReleaseSet(Case):
     def test_an_emptied_asset_is_refused(self):
         (self.dist / MACOS).write_bytes(b"")
         self.refused(f"empty asset {MACOS}")
+
+    def test_checksum_lines(self):
+        self.rows(CHECKSUM_ROWS)
+
+    def test_zip_members(self):
+        self.rows(MEMBER_ROWS)
+
+    def test_members_match_the_tree(self):
+        self.rows(TREE_ROWS)
+
+    def test_the_info_version_matches_version_txt(self):
+        tree = self.root / "tree"
+        for name in ("version.txt", "CMakeLists.txt", "LICENSE", "libretro/" + INFO, "tools/check-public-content.py"):
+            (tree / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, tree / name)
+        other = tree_file("libretro/" + INFO).replace(f'"{VERSION}"'.encode(), b'"0.0.0"')
+        (tree / "libretro" / INFO).write_bytes(other)
+        for name in (LINUX, MACOS):
+            replace(name, INFO, other)(self.dist)
+        self.assertEqual(self.reasons(tree), [f"{INFO} display_version is not {VERSION}"])
+
+    def test_core_platforms(self):
+        self.rows(PLATFORM_ROWS)
+
+    def test_loader_floors(self):
+        self.rows(FLOOR_ROWS)
+
+    def test_core_size(self):
+        self.rows(SIZE_ROWS)
+
+    def test_firmware_images(self):
+        self.rows(FIRMWARE_ROWS)
+
+    def test_home_paths(self):
+        self.rows(HOME_ROWS)
+
+    def test_receipt(self):
+        self.rows(RECEIPT_ROWS)
+
+    # The rows above must notice a rule that reports nothing.
+    def test_a_silent_firmware_scan_is_noticed(self):
+        with mock.patch.object(release, "holds_image", return_value=False):
+            for name, (plant, expected) in FIRMWARE_ROWS.items():
+                with self.subTest(name):
+                    self.assertNotEqual(self.observed(plant), expected)
+
+    def test_a_silent_member_rule_is_noticed(self):
+        with mock.patch.object(release, "member_problems", return_value=[]):
+            for name, (plant, expected) in MEMBER_ROWS.items():
+                with self.subTest(name):
+                    self.assertNotEqual(self.observed(plant), expected)
+
+
+class FirmwarePins(Case):
+    def test_the_pins_come_from_cmake_lists(self):
+        self.assertEqual([(name, size) for name, size, _ in release.pinned_images(ROOT)],
+                         [("Metis ASWAN", 4096), ("Metis SPHINX", 8192)])
+
+    def test_a_missing_pin_is_refused(self):
+        (self.root / "CMakeLists.txt").write_text("project(AweBird)\n")
+        with self.assertRaisesRegex(release.Refusal, "does not pin the Metis ASWAN firmware"):
+            release.pinned_images(self.root)
+
+
+class BuiltCore(Case):
+    def test_the_same_inputs_give_the_same_bytes(self):
+        legs = [build_leg(self.root / name, CORE.name, CORE.read_bytes()) for name in ("one", "two")]
+        zips = [next(leg.glob("*.zip")).read_bytes() for leg in legs]
+        self.assertEqual(zips[0], zips[1])
+
+    def test_the_packaged_core_loads(self):
+        leg = build_leg(self.root / "built", CORE.name, CORE.read_bytes())
+        with zipfile.ZipFile(next(leg.glob("*.zip"))) as archive:
+            archive.extractall(self.root / "unzipped")
+        core = self.root / "unzipped" / CORE.name
+        carts = []
+        for name, flags in (("land", []), ("port", ["--portrait"]), ("sram", ["--sram"])):
+            carts.append(self.root / f"{name}.ws")
+            subprocess.run([sys.executable, "-B", ROOT / "tools" / "generate-diagnostic.py", carts[-1], *flags],
+                           check=True, timeout=60)
+
+        def probe(library, script, *arguments):
+            return subprocess.run([sys.executable, "-B", ROOT / "tests" / script, *library, *arguments],
+                                  capture_output=True, text=True, timeout=120)
+
+        # No firmware: the core is loaded and driven with direct boot only.
+        abi = probe([core], "libretro-abi.py", *carts, "")
+        self.assertEqual(abi.returncode, 0, abi.stderr)
+        version = probe(["core", core], "version.py", ROOT / "version.txt")
+        self.assertEqual(version.returncode, 0, version.stderr)
+        broken = self.root / CORE.name
+        broken.write_bytes(core.read_bytes()[:core.stat().st_size // 2])
+        self.assertNotEqual(probe(["core", broken], "version.py", ROOT / "version.txt").returncode, 0)
 
 
 class GitHub:
