@@ -473,6 +473,133 @@ class Rehearsal(Case):
         self.assertEqual(github.writes, [])
 
 
+HOST = {"linux": "linux-x86_64", "darwin": "macos-arm64"}.get(sys.platform)
+
+
+class Downloads(Case):
+    """verify against a stand-in GitHub: the release, its public downloads and gh."""
+
+    TAG = "rehearsal-1234-1"
+
+    def setUp(self):
+        super().setUp()
+        self.build_set(CORE.read_bytes())
+        self.latest, self.gh_version = "v1.13", b"gh version 2.97.0 (2026-01-01)\n"
+        self.accepts_anything, self.asked = False, []
+        # The host's core is the built one, whose floor and size follow this
+        # host. ReleaseSet judges those rules on synthetic cores.
+        for replaced in (mock.patch.object(release, "gh", self.api),
+                         mock.patch.object(release, "fetch", self.download),
+                         mock.patch.object(release, "gh_cli", self.cli),
+                         mock.patch.object(release, "core_problems", return_value=([], "not judged here")),
+                         mock.patch.dict(os.environ, {"RELEASE_TAG": self.TAG, "LATEST_BEFORE": "v1.13",
+                                                      "GITHUB_REF": "refs/heads/topic"})):
+            replaced.start()
+            self.addCleanup(replaced.stop)
+
+    def build_set(self, host_core):
+        """A release set whose HOST core is HOST_CORE, served as it was built."""
+        cores = {"linux-x86_64": (LINUX_CORE, elf()), "macos-arm64": (MACOS_CORE, macho())}
+        cores[HOST] = (cores[HOST][0], host_core)
+        legs = Path(tempfile.mkdtemp(dir=self.root))
+        for platform, (name, data) in cores.items():
+            build_leg(legs / platform, name, data)
+        self.dist = legs / "dist"
+        self.assertEqual(run("assemble", legs, self.dist), (0, []))
+        self.served = {path.name: path.read_bytes() for path in self.dist.iterdir()}
+        self.names = list(self.served)
+        self.attested = {hashlib.sha256(data).hexdigest() for data in self.served.values()}
+
+    def api(self, method, path, fields=None, upload=None, paginate=False):
+        replies = {"repos/o/r/releases/latest": {"tag_name": self.latest},
+                   f"repos/o/r/releases/tags/{self.TAG}": {"assets": [{"name": name} for name in self.names]}}
+        self.assertEqual(method, "GET")
+        return replies[path]
+
+    def download(self, url):
+        name = url.rsplit("/", 1)[1]
+        self.assertEqual(url, f"https://example.invalid/o/r/releases/download/{self.TAG}/{name}")
+        return self.served[name]
+
+    def cli(self, *arguments):
+        if arguments == ("--version",):
+            return subprocess.CompletedProcess(arguments, 0, self.gh_version, b"")
+        self.assertEqual(arguments[:2], ("attestation", "verify"))
+        path = Path(arguments[2])
+        self.asked.append((path.name, [str(argument) for argument in arguments[3:]]))
+        known = self.accepts_anything or hashlib.sha256(path.read_bytes()).hexdigest() in self.attested
+        return subprocess.CompletedProcess(arguments, 0 if known else 1, b"", b"" if known else b"HTTP 404")
+
+    def verify(self):
+        out, error = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(error):
+            status = release.main(["verify", str(self.dist)])
+        steps = [line for line in out.getvalue().splitlines() if line.startswith("release: ")]
+        return status, steps, error.getvalue().splitlines()
+
+    def refused(self, reason):
+        status, steps, errors = self.verify()
+        self.assertEqual((status, errors), (1, [f"release: {reason}"]))
+        return steps
+
+    def test_matching_downloads_pass(self):
+        status, steps, errors = self.verify()
+        self.assertEqual((status, errors), (0, []))
+        names = [LINUX, MACOS, RECEIPT, SUMS]
+        self.assertEqual(steps, [f"release: attestation verified {name}" for name in names]
+                         + ["release: tampered copy refused", "release: core loads"])
+        # Every asset is bound to this workflow, ref and commit; so is the copy.
+        flags = ["--repo", "o/r", "--signer-workflow", "o/r/.github/workflows/release.yml",
+                 "--source-ref", "refs/heads/topic", "--source-digest", "a" * 40, "--deny-self-hosted-runners"]
+        self.assertEqual([asked for _, asked in self.asked], [flags] * 5)
+        self.assertEqual([name for name, _ in self.asked][:4], names)
+
+    def test_a_differing_byte_is_refused(self):
+        self.served[LINUX] = self.served[LINUX][:-1] + b"\xff"
+        self.refused(f"the downloaded {LINUX} differs from the built one")
+
+    def test_a_missing_asset_is_refused(self):
+        self.names.remove(RECEIPT)
+        self.refused(f"the release for {self.TAG} holds {', '.join(sorted(self.names))}, not the four assets")
+
+    def test_an_extra_asset_is_refused(self):
+        self.names.append("notes.txt")
+        self.refused(f"the release for {self.TAG} holds {', '.join(sorted(self.names))}, not the four assets")
+
+    def test_a_moved_latest_is_refused(self):
+        self.latest = "v1.12"
+        self.refused("Latest moved from v1.13 to v1.12")
+
+    def test_an_old_or_unreadable_gh_is_refused_before_any_attestation_check(self):
+        rows = {b"gh version 2.96.9 (2025-01-01)\n": "gh 2.96.9 is older than 2.97.0",
+                b"gh version 1.999.0\n": "gh 1.999.0 is older than 2.97.0",
+                b"gh version DEV\n": "cannot read the gh version; attestations need 2.97.0 or newer",
+                b"": "cannot read the gh version; attestations need 2.97.0 or newer"}
+        for version, reason in rows.items():
+            with self.subTest(version):
+                self.gh_version = version
+                self.refused(reason)
+                self.assertEqual(self.asked, [])
+
+    def test_an_asset_without_an_attestation_is_refused(self):
+        self.attested.remove(hashlib.sha256(self.served[MACOS]).hexdigest())
+        steps = self.refused(f"no attestation from this workflow, ref and commit verifies {MACOS}: HTTP 404")
+        self.assertEqual(steps, [f"release: attestation verified {LINUX}"])
+
+    def test_an_accepted_modified_copy_fails_the_run(self):
+        self.accepts_anything = True
+        steps = self.refused(f"gh accepted a modified copy of awebird-libretro-{HOST}.zip")
+        self.assertNotIn("release: tampered copy refused", steps)
+        self.assertNotIn("release: core loads", steps)
+
+    def test_a_downloaded_core_that_does_not_load_fails_the_run(self):
+        self.build_set(CORE.read_bytes()[:CORE.stat().st_size // 2])
+        status, steps, errors = self.verify()
+        self.assertEqual((status, len(errors)), (1, 1), errors)
+        self.assertTrue(errors[0].startswith("release: tests/libretro-abi.py failed"), errors)
+        self.assertNotIn("release: core loads", steps)
+
+
 def main(arguments):
     global CORE
     if len(arguments) != 2 or arguments[0] != "check":
