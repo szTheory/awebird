@@ -56,6 +56,27 @@ tests (the libretro core needs a POSIX host). It runs nightly when `main` has
 changed and on demand: `gh workflow run platforms.yml --ref <branch>`. Run it
 for a branch that changes platform-specific code.
 
+release-please keeps a release pull request open and decides the version from
+the commits since the last release. Merge it by hand at milestone close. Never
+hand-edit `version.txt`, `.release-please-manifest.json`, `CHANGELOG.md` or the
+version line in `libretro/awebird_libretro.info`; the release pull request
+writes them.
+
+The release pull request is opened by the repository's own GitHub App, because
+one opened with the workflow token gets no checks. The owner creates and
+installs the App with `tools/setup-release-app.sh`, which needs a browser. To
+replace it, delete the old App or choose another name on GitHub's form, and run
+`tools/setup-release-app.sh --force`.
+
+Publishing is not automated yet. Until it is, only `skip-github-release` in
+`.github/workflows/release-please.yml` keeps a merged release pull request from
+tagging or releasing, so do not run release-please any other way.
+
+If a mistaken breaking-change title or footer makes the release pull request
+propose a new major version, set `release-as` in the package entry of
+`release-please-config.json` through a reviewed `chore` pull request, and remove
+it after that release.
+
 Publish only through the Release workflow. Tag the commit, create a draft
 release for the tag with the Linux x86_64 archive and `SHA256SUMS`, then run
 `gh workflow run release.yml --ref <tag>`. It publishes the draft only after
