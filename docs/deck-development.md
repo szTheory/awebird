@@ -8,15 +8,25 @@ firmware remain unqualified.
 
 ## Load in RetroArch
 
-1. Verify the delivered files with `sha256sum -c SHA256SUMS` from the
-   extracted folder.
+These steps work for a release download and for a locally built core.
+
+1. For a release download, verify the zip before you extract it. In the folder
+   that holds it and `SHA256SUMS`, run
+   `sha256sum --ignore-missing -c SHA256SUMS`, then
+   [check its attestation](../README.md#download-a-release). A locally built
+   core needs no check.
 2. Copy `awebird_libretro.so` to the directory shown under **Settings →
-   Directory → Cores**. Copy `awebird_libretro.info` to **Core Info**.
-3. Copy the included open `awebird-aswan.bin` to **System/BIOS** and
-   ensure **Save Files** is a writable directory.
-4. Load **Bandai - WonderSwan (AweBird)** and open one of the
-   included `.ws` paths through **Load Content**. For a command-line
-   launch with native RetroArch:
+   Directory → Cores**. Copy `awebird_libretro.info` to **Core Info**. A local
+   build leaves the core in `build/` and keeps the info file in `libretro/`.
+3. Supply the firmware yourself, because a release download contains none.
+   Copy a 4 KiB image to **System/BIOS** as `awebird-aswan.bin`. Stock
+   [Metis IPL](../README.md#boot-open-firmware-and-test-sram) is the open
+   option. Ensure **Save Files** is a writable directory.
+4. Load **Bandai - WonderSwan (AweBird)** and open a `.ws` file through
+   **Load Content**. A release download contains no cartridges. A local build
+   generates `awebird-landscape.ws`, `awebird-portrait.ws` and
+   `awebird-sram.ws` in `build/`. For a command-line launch with native
+   RetroArch:
 
    ```sh
    retroarch -L /absolute/path/awebird_libretro.so /absolute/path/awebird-landscape.ws

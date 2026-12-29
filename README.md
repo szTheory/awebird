@@ -5,6 +5,58 @@ original monochrome diagnostic runs guest code with both
 startup orientation hints and exercises banked ROM, segmented memory,
 tiles and sprites, interrupts, physical keypad groups and a wavetable tone.
 
+## Download a release
+
+Releases from 1.14.0 on publish the libretro core for Linux x86_64 and macOS
+on Apple silicon. These links always serve the latest release:
+
+- [`awebird-libretro-linux-x86_64.zip`](https://github.com/szTheory/awebird/releases/latest/download/awebird-libretro-linux-x86_64.zip)
+- [`awebird-libretro-macos-arm64.zip`](https://github.com/szTheory/awebird/releases/latest/download/awebird-libretro-macos-arm64.zip)
+- [`release-receipt.json`](https://github.com/szTheory/awebird/releases/latest/download/release-receipt.json)
+- [`SHA256SUMS`](https://github.com/szTheory/awebird/releases/latest/download/SHA256SUMS)
+
+Each zip holds the core, its `.info` file and the license. A release publishes
+the cores only. Earlier releases use other file names and carry no
+attestation.
+
+Check a download before you extract it. In the folder that holds the zip and
+`SHA256SUMS`, run:
+
+```sh
+sha256sum --ignore-missing -c SHA256SUMS      # macOS: shasum -a 256 --ignore-missing -c SHA256SUMS
+```
+
+That shows the file arrived intact. To check that this repository's release
+workflow built it from a release tag, use a signed-in
+[GitHub CLI](https://cli.github.com/) 2.97.0 or newer. Name your file, and put
+the version you downloaded in place of `v1.14.0`:
+
+```sh
+gh attestation verify awebird-libretro-linux-x86_64.zip \
+  --repo szTheory/awebird \
+  --signer-workflow szTheory/awebird/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.14.0
+```
+
+Keep all three options. With `--repo` alone, a file attested by any workflow
+or branch of the repository would pass.
+
+The zips carry no firmware. Put a 4 KiB image named `awebird-aswan.bin` in the
+frontend system directory, and for the Color model an 8 KiB
+`awebird-sphinx.bin`. [Metis IPL](#boot-open-firmware-and-test-sram) is the
+open option: its `ipl_aswan.bin` and `ipl_sphinx.bin` are those two images.
+The [Deck development setup](docs/deck-development.md) has the install steps.
+
+- The Linux core needs glibc 2.33 or newer.
+- The macOS core declares a minimum of macOS 11.0. The release pipeline loads
+  it on macOS 15 only.
+- The macOS core is not signed with an Apple developer identity and is not
+  notarized. If macOS blocks a downloaded copy, clear its quarantine mark:
+
+  ```sh
+  xattr -d com.apple.quarantine awebird_libretro.dylib
+  ```
+
 ## Run the diagnostic
 
 With a C17 compiler, CMake 3.20 or newer and Python 3:

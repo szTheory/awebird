@@ -49,6 +49,12 @@ if(BUILD_TESTING)
     "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/version.py"
     core "$<TARGET_FILE:awebird_libretro>" "${other_version}")
 
+  # Planted faults in the publisher; no network. The check loads the built core.
+  set(release_tool Python3::Interpreter -I -B "${PROJECT_SOURCE_DIR}/tests/release-tool.py")
+  add_test(NAME release_check COMMAND ${release_tool} check "$<TARGET_FILE:awebird_libretro>")
+  add_test(NAME release_target COMMAND ${release_tool} target)
+  add_test(NAME release_config COMMAND ${release_tool} config)
+
   # Direct-boot fixtures for the public sweep self-test. ALL is load-bearing:
   # CTest must see the fixtures without an explicit build step. These use
   # generated content only and never the owner corpus.
