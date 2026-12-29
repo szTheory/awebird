@@ -15,9 +15,11 @@ usage. The commands that reach GitHub read the run's GITHUB_* variables, and the
 gh CLI reads GH_TOKEN.
 """
 import hashlib
+import importlib.util
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -37,6 +39,14 @@ REHEARSAL = "rehearsal-"
 SCOPE = ("A release is promoted only after these files were downloaded back and each core "
          "loaded with generated cartridges. This does not cover owner hardware, game "
          "compatibility or timing.")
+# The floors the cores declare. Only the runner systems are exercised.
+GLIBC_CEILING = (2, 33)
+MACOS_MINIMUM = (11, 0)
+# Below the smallest cartridge a core accepts, so an appended one cannot hide.
+# Raise it deliberately when the core grows.
+CORE_LIMIT = 224 * 1024
+# The open firmware CMakeLists.txt pins: what it is, its variable, its size.
+FIRMWARE = (("Metis ASWAN", "metis_sha256", 4096), ("Metis SPHINX", "color_firmware_sha", 8192))
 # A new or deleted release can take a moment to show in the release list.
 ATTEMPTS = 6
 PAUSE_SECONDS = 5
@@ -209,9 +219,169 @@ def checksum_problems(dist):
             if digest((dist / name).read_bytes()) != value]
 
 
-def check(directory):
+def pinned_images(tree):
+    """The firmware digests CMakeLists.txt pins, read from it and never copied."""
+    text = (tree / "CMakeLists.txt").read_text(encoding="utf-8")
+    images = []
+    for label, variable, size in FIRMWARE:
+        pin = re.search(variable + r' STREQUAL "([0-9a-f]{64})"', text)
+        if not pin:
+            raise Refusal(f"CMakeLists.txt does not pin the {label} firmware")
+        images.append((label, size, pin[1]))
+    return images
+
+
+def home_path_pattern(tree):
+    """The personal home directory pattern of the public content guard."""
+    spec = importlib.util.spec_from_file_location("check_public_content",
+                                                  tree / "tools" / "check-public-content.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    return guard.HOME_PATH
+
+
+def holds_image(data, size, value):
+    """Whether any SIZE-byte window of DATA has the SHA-256 VALUE."""
+    view = memoryview(data)
+    return any(hashlib.sha256(view[start:start + size]).hexdigest() == value
+               for start in range(len(data) - size + 1))
+
+
+def member_problems(name, entries, core):
+    """Each zip holds its three files once, and nothing else."""
+    wanted = (core, INFO, "LICENSE")
+    problems, seen = [], set()
+    for entry in entries:
+        if entry in seen:
+            problems.append(f"{name}: duplicate member {entry}")
+        elif entry.endswith("/"):
+            problems.append(f"{name}: unexpected directory {entry}")
+        elif entry not in wanted:
+            problems.append(f"{name}: unexpected member {entry}")
+        seen.add(entry)
+    return problems + [f"{name}: missing member {entry}" for entry in wanted if entry not in seen]
+
+
+def elf_problems(data):
+    """An x86-64 ELF core that loads with the declared glibc or an older one."""
+    if not (len(data) >= 64 and data[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", data, 18)[0] == 62):
+        return ["is not an x86-64 ELF core"], None
+    needed = [tuple(map(int, found.split(b".")))
+              for found in re.findall(rb"GLIBC_([0-9]+(?:\.[0-9]+)+)", data)]
+    if not needed:
+        return ["names no glibc version"], None
+    floor = ".".join(map(str, max(needed)))
+    if max(needed) > GLIBC_CEILING:
+        return [f"needs glibc {floor}, above {'.'.join(map(str, GLIBC_CEILING))}"], None
+    return [], f"glibc {floor}"
+
+
+def macho_minimum(data):
+    """The minos of LC_BUILD_VERSION, or None when no command records it."""
+    offset = 32
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        if offset + 8 > len(data):
+            break
+        command, size = struct.unpack_from("<II", data, offset)
+        if command == 0x32 and offset + 16 <= len(data):
+            minimum = struct.unpack_from("<I", data, offset + 12)[0]
+            return minimum >> 16, (minimum >> 8) & 0xFF
+        if size < 8:
+            break
+        offset += size
+    return None
+
+
+def macho_problems(data):
+    """An arm64 Mach-O core that declares exactly the macOS floor."""
+    if not (len(data) >= 32 and struct.unpack_from("<II", data) == (0xFEEDFACF, 0x0100000C)):
+        return ["is not an arm64 Mach-O core"], None
+    minimum = macho_minimum(data)
+    if minimum is None:
+        return ["declares no minimum macOS"], None
+    if minimum != MACOS_MINIMUM:
+        return [f"declares minimum macOS {'.'.join(map(str, minimum))}, "
+                f"not {'.'.join(map(str, MACOS_MINIMUM))}"], None
+    return [], f"minimum macOS {'.'.join(map(str, minimum))}"
+
+
+def core_problems(data, platform, images, home_path):
+    problems, floor = (elf_problems if platform == "linux-x86_64" else macho_problems)(data)
+    if len(data) > CORE_LIMIT:
+        problems.append(f"is {len(data)} bytes, above {CORE_LIMIT}")
+    problems += [f"holds the {label} firmware image"
+                 for label, size, value in images if holds_image(data, size, value)]
+    if home_path.search(data):
+        problems.append("holds a personal home path")
+    return problems, floor
+
+
+def zip_problems(dist, platform, tree, images, home_path):
+    name, core = zip_name(platform), PLATFORMS[platform]
+    try:
+        with zipfile.ZipFile(dist / name) as archive:
+            entries = archive.infolist()
+            problems = member_problems(name, [entry.filename for entry in entries], core)
+            # A wrong member list makes the content rules meaningless.
+            if problems:
+                return problems
+            members = {entry.filename: archive.read(entry) for entry in entries}
+    except zipfile.BadZipFile:
+        return [f"{name}: is not a readable zip"]
+    for member, source in ((INFO, tree / "libretro" / INFO), ("LICENSE", tree / "LICENSE")):
+        if member in members and members[member] != source.read_bytes():
+            problems.append(f"{name}: {member} differs from the source tree")
+    if core in members:
+        found, floor = core_problems(members[core], platform, images, home_path)
+        problems += [f"{name}: {core} {problem}" for problem in found]
+        if not found:
+            print(f"{name}: {core} is {len(members[core])} bytes, {floor}")
+    return problems
+
+
+def receipt_problems(dist, expected_version):
+    """The receipt's version, sizes and digests are those of this set."""
+    try:
+        receipt = json.loads((dist / RECEIPT).read_text(encoding="utf-8"))
+        assets, cores = receipt["assets"], {core["zip"]: core["members"] for core in receipt["cores"]}
+        problems = []
+        if receipt["version"] != expected_version:
+            problems.append(f"{RECEIPT}: the version is not {expected_version}")
+        for name in map(zip_name, PLATFORMS):
+            data = (dist / name).read_bytes()
+            if assets.get(name) != {"size": len(data), "sha256": digest(data)}:
+                problems.append(f"{RECEIPT}: the size or digest of {name} does not match")
+            with zipfile.ZipFile(dist / name) as archive:
+                actual = {entry.filename: digest(archive.read(entry)) for entry in archive.infolist()}
+            if cores.get(name) != actual:
+                problems.append(f"{RECEIPT}: the member digests of {name} do not match")
+    except (ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile):
+        return [f"{RECEIPT}: is not a readable receipt"]
+    return problems
+
+
+def check(directory, tree=ROOT, images=None):
+    """The offline rules for a release set.
+
+    Unknown firmware and games cannot be recognised by scanning. What keeps them
+    out is the public-tree build, the exact member list, byte equality with the
+    tree for the text files and the size limit on a core. The scan only catches
+    the open firmware this repository pins, built into a core.
+    """
     dist = Path(directory)
+    images = pinned_images(tree) if images is None else images
     problems = set_problems(dist) or checksum_problems(dist)
+    if problems:
+        raise Refusal(*problems)
+    expected = (tree / "version.txt").read_text(encoding="utf-8").strip()
+    info = (tree / "libretro" / INFO).read_text(encoding="utf-8")
+    if re.findall(r'(?m)^\s*display_version\s*=\s*"([^"]*)"', info) != [expected]:
+        problems.append(f"{INFO} display_version is not {expected}")
+    home_path = home_path_pattern(tree)
+    for platform in PLATFORMS:
+        problems += zip_problems(dist, platform, tree, images, home_path)
+    # A broken zip has its own reason; the receipt cannot be compared with it.
+    problems = problems or receipt_problems(dist, expected)
     if problems:
         raise Refusal(*problems)
     print(f"checked {len(asset_names())} assets in {dist}")

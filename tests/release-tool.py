@@ -102,8 +102,11 @@ def macho(minos=(11, 0), size=4096):
 
 
 def firmware(size):
-    """Stands in for a firmware image; the tests hand the scanner its digest."""
-    return bytes((index * 7 + 3) % 251 for index in range(size))
+    """Stands in for a firmware image; the tests hand the scanner its digest.
+
+    The bytes do not repeat, so no window of one size matches the other.
+    """
+    return b"".join(hashlib.sha256(b"%d:%d" % (size, block)).digest() for block in range(size // 32))
 
 
 def pinned(name, size):
