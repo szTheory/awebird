@@ -7,7 +7,8 @@
   release.py open                        create this run's tag and draft release
   release.py upload DIST_DIR             put the four files on the draft
   release.py publish-prerelease          make the draft public, never Latest
-  release.py verify DIST_DIR             download the public files and compare them
+  release.py verify DIST_DIR             download the public files, compare and attest
+                                         them, and load this host's core
   release.py cleanup                     remove this run's rehearsal releases and tags
 
 Exit status 0 on success, 1 with "release: REASON" lines on standard error, 2 on
@@ -47,6 +48,12 @@ MACOS_MINIMUM = (11, 0)
 CORE_LIMIT = 224 * 1024
 # The open firmware CMakeLists.txt pins: what it is, its variable, its size.
 FIRMWARE = (("Metis ASWAN", "metis_sha256", 4096), ("Metis SPHINX", "color_firmware_sha", 8192))
+# Older gh reads --signer-workflow as a pattern, and older still can pass with no
+# attestation at all (GHSA-mm27-mwq9-fr5g, GHSA-fgw4-v983-mgp8).
+MINIMUM_GH = (2, 97, 0)
+SIGNER = ".github/workflows/release.yml"
+# The platform whose core a host can load.
+HOSTS = {"linux": "linux-x86_64", "darwin": "macos-arm64"}
 # A new or deleted release can take a moment to show in the release list.
 ATTEMPTS = 6
 PAUSE_SECONDS = 5
@@ -104,6 +111,23 @@ def gh(method, path, fields=None, upload=None, paginate=False):
         return None
     value = json.loads(result.stdout)
     return [item for page in value for item in page] if paginate else value
+
+
+def gh_cli(*arguments):
+    """The gh commands that are not API calls."""
+    return subprocess.run(["gh", *map(str, arguments)], capture_output=True, check=False, timeout=120)
+
+
+def one_line(data):
+    return " ".join(data.decode(errors="replace").split())
+
+
+def script(name, *arguments):
+    """Run one of this repository's Python scripts and require it to succeed."""
+    result = subprocess.run([sys.executable, "-B", str(ROOT / name), *map(str, arguments)],
+                            capture_output=True, check=False, timeout=120)
+    if result.returncode:
+        raise Refusal(f"{name} failed: {one_line(result.stderr)[-600:]}")
 
 
 def fetch(url):
@@ -482,9 +506,64 @@ def publish_prerelease():
     print(f"published {tag} as a prerelease; Latest is still {after}")
 
 
+def require_gh():
+    needed = ".".join(map(str, MINIMUM_GH))
+    reply = gh_cli("--version").stdout.decode(errors="replace")
+    found = re.match(r"gh version ([0-9]+)\.([0-9]+)\.([0-9]+)\b", reply)
+    if not found:
+        raise Refusal(f"cannot read the gh version; attestations need {needed} or newer")
+    if tuple(map(int, found.groups())) < MINIMUM_GH:
+        raise Refusal(f"gh {'.'.join(found.groups())} is older than {needed}")
+
+
+def check_attestations(downloads, platform):
+    """Every download attests to this workflow, ref and commit, and a changed one does not."""
+    require_gh()
+    repo, ref, commit = env("GITHUB_REPOSITORY"), env("GITHUB_REF"), env("GITHUB_SHA")
+
+    def attested(path):
+        return gh_cli("attestation", "verify", path, "--repo", repo,
+                      "--signer-workflow", f"{repo}/{SIGNER}", "--source-ref", ref,
+                      "--source-digest", commit, "--deny-self-hosted-runners")
+
+    for name in asset_names():
+        result = attested(downloads / name)
+        if result.returncode:
+            raise Refusal(f"no attestation from this workflow, ref and commit verifies {name}: "
+                          f"{one_line(result.stderr)}")
+        print(f"release: attestation verified {name}")
+    # The refusal below means something only because the same command passed above.
+    name = zip_name(platform)
+    with tempfile.TemporaryDirectory() as directory:
+        tampered = Path(directory) / name
+        tampered.write_bytes((downloads / name).read_bytes() + b"\0")
+        if not attested(tampered).returncode:
+            raise Refusal(f"gh accepted a modified copy of {name}")
+    print("release: tampered copy refused")
+
+
+def load_core(archive, platform):
+    """The downloaded core loads and runs generated cartridges, without firmware."""
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        with zipfile.ZipFile(archive) as opened:
+            opened.extractall(work)
+        core = work / PLATFORMS[platform]
+        carts = []
+        for name, flags in (("landscape", []), ("portrait", ["--portrait"]), ("sram", ["--sram"])):
+            carts.append(work / f"{name}.ws")
+            script("tools/generate-diagnostic.py", carts[-1], *flags)
+        script("tests/libretro-abi.py", core, *carts, "")
+        script("tests/version.py", "core", core, ROOT / "version.txt")
+    print("release: core loads")
+
+
 def verify(dist):
     repo, tag, before = env("GITHUB_REPOSITORY"), env("RELEASE_TAG"), env("LATEST_BEFORE")
     server, dist = env("GITHUB_SERVER_URL"), Path(dist)
+    platform = HOSTS.get(sys.platform)
+    if not platform:
+        raise Refusal(f"no released core runs on {sys.platform}")
     names = sorted(asset["name"] for asset in gh("GET", f"repos/{repo}/releases/tags/{tag}")["assets"])
     if names != sorted(asset_names()):
         raise Refusal(f"the release for {tag} holds {', '.join(names) or 'nothing'}, not the four assets")
@@ -495,6 +574,8 @@ def verify(dist):
                 raise Refusal(f"the downloaded {name} differs from the built one")
             (Path(directory) / name).write_bytes(data)
         check(directory)
+        check_attestations(Path(directory), platform)
+        load_core(Path(directory) / zip_name(platform), platform)
     after = latest()
     if after != before:
         raise Refusal(f"Latest moved from {before} to {after}")
@@ -565,7 +646,7 @@ def main(arguments):
         for reason in refusal.reasons:
             print(f"release: {reason}", file=sys.stderr)
         return 1
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile) as error:
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
         print(f"release: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
     return 0
